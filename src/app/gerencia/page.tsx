@@ -1,296 +1,585 @@
-'use client';
+"use client";
 
-import React, { useState, useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
-import * as XLSX from 'xlsx';
-import { Download, Radio, ShieldCheck, MapPin, Image as ImageIcon } from 'lucide-react';
+import React, { useState, useEffect } from "react";
+import { supabase } from "@/lib/supabase";
+import Link from "next/link";
+
+interface Colaborador {
+  id: string;
+  nombre: string;
+  correo: string;
+  area: string;
+  tipo_jornada: string;
+  hora_entrada_limite: string;
+}
+
+interface Asistencia {
+  id: string;
+  colaborador_id: string;
+  modalidad: string;
+  hora_registro: string;
+  estado_puntualidad: string;
+  gps_lat_lng: string | null;
+  foto_url: string | null;
+}
+
+interface Entregable {
+  id: string;
+  colaborador_id: string;
+  bloque: string;
+  tipo_reporte?: string;
+  id_operacion: string;
+  descripcion: string;
+  evidencia: string;
+  archivo_url?: string | null;
+  hora_registro: string;
+}
+
+interface PingRemoto {
+  id: string;
+  codigo_ping: string;
+  creado_en: string;
+  expira_en: string;
+}
+
+interface RespuestaPing {
+  id: string;
+  ping_id: string;
+  colaborador_id: string;
+  actividad_actual: string;
+  respondido_en: string;
+  a_tiempo: boolean;
+}
 
 export default function PanelGerencia() {
   const [autenticado, setAutenticado] = useState(false);
-  const [pin, setPin] = useState('');
+  const [pinInput, setPinInput] = useState("");
+  const [pinError, setPinError] = useState("");
 
-  const [fechaFiltro, setFechaFiltro] = useState(
-    new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' })
+  const [fechaSeleccionada, setFechaSeleccionada] = useState(() =>
+    new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" })
   );
-  const [modalidadHoy, setModalidadHoy] = useState<'PRESENCIAL' | 'REMOTO'>('PRESENCIAL');
-  const [codigoPizarra, setCodigoPizarra] = useState('');
-  const [responsable, setResponsable] = useState('Subgerencia');
+  const [modalidadOficial, setModalidadOficial] = useState("PRESENCIAL");
+  const [codigoPizarra, setCodigoPizarra] = useState("");
 
-  const [resumen, setResumen] = useState<any[]>([]);
-  const [entregablesDia, setEntregablesDia] = useState<any[]>([]);
-  const [pingCreado, setPingCreado] = useState<any>(null);
+  const [colaboradores, setColaboradores] = useState<Colaborador[]>([]);
+  const [asistencias, setAsistencias] = useState<Asistencia[]>([]);
+  const [entregables, setEntregables] = useState<Entregable[]>([]);
+  const [pings, setPings] = useState<PingRemoto[]>([]);
+  const [respuestasPing, setRespuestasPing] = useState<RespuestaPing[]>([]);
+
+  const [colaboradorExpandido, setColaboradorExpandido] = useState<string | null>(null);
+  const [msgStatus, setMsgStatus] = useState("");
+
+  const PIN_GERENCIA = "2026SIGMA";
+
+  useEffect(() => {
+    if (autenticado) {
+      cargarTablero();
+    }
+  }, [autenticado, fechaSeleccionada]);
 
   function verificarPin(e: React.FormEvent) {
     e.preventDefault();
-    if (pin === (process.env.NEXT_PUBLIC_ADMIN_PIN || '2026SIGMA')) {
+    if (pinInput.trim() === PIN_GERENCIA) {
       setAutenticado(true);
+      setPinError("");
     } else {
-      alert('PIN incorrecto');
+      setPinError("PIN incorrecto.");
     }
   }
-
-  useEffect(() => {
-    if (autenticado) cargarTablero();
-  }, [autenticado, fechaFiltro]);
 
   async function cargarTablero() {
-    const { data: cols } = await supabase.from('colaboradores').select('*').eq('activo', true).order('nombre');
-    const { data: asist } = await supabase.from('asistencias').select('*').eq('fecha', fechaFiltro);
-    const { data: ents } = await supabase.from('entregables').select('*, colaboradores(nombre, area)').eq('fecha', fechaFiltro);
-    const { data: ctrl } = await supabase.from('control_diario').select('*').eq('fecha', fechaFiltro).single();
+    const { data: cols } = await supabase
+      .from("colaboradores")
+      .select("*")
+      .eq("activo", true)
+      .order("nombre", { ascending: true });
+    if (cols) setColaboradores(cols);
+
+    const { data: ctrl } = await supabase
+      .from("control_diario")
+      .select("*")
+      .eq("fecha", fechaSeleccionada)
+      .maybeSingle();
 
     if (ctrl) {
-      setModalidadHoy(ctrl.modalidad_oficial);
-      setCodigoPizarra(ctrl.codigo_pizarra);
+      setModalidadOficial(ctrl.modalidad_oficial);
+      setCodigoPizarra(ctrl.codigo_pizarra || "");
+    } else {
+      setCodigoPizarra("");
     }
-    if (ents) setEntregablesDia(ents);
 
-    if (cols) {
-      const filas = cols.map((c) => {
-        const a = asist?.find((x) => x.colaborador_id === c.id);
-        const eCol = ents?.filter((x) => x.colaborador_id === c.id) || [];
-        const b1 = eCol.filter((x) => x.bloque === 'BLOQUE_1').length;
-        const b2 = eCol.filter((x) => x.bloque === 'BLOQUE_2').length;
+    const { data: asis } = await supabase
+      .from("asistencias")
+      .select("*")
+      .eq("fecha", fechaSeleccionada);
+    if (asis) setAsistencias(asis);
 
-        let semaforo = '🔴 Ausente';
-        if (a) {
-          if (b1 === 0 && (c.tipo_jornada === 'MEDIO_TIEMPO' || b2 === 0)) {
-            semaforo = '⚠️ Asistió sin producción';
-          } else {
-            semaforo = '✅ Cumpliendo';
-          }
-        }
+    const { data: ents } = await supabase
+      .from("entregables")
+      .select("*")
+      .eq("fecha", fechaSeleccionada)
+      .order("hora_registro", { ascending: true });
+    if (ents) setEntregables(ents);
 
-        return {
-          ...c,
-          asistencia: a,
-          bloque1: b1,
-          bloque2: c.tipo_jornada === 'MEDIO_TIEMPO' ? 'N/A' : b2,
-          semaforo,
-        };
-      });
-      setResumen(filas);
+    const { data: pingsData } = await supabase
+      .from("pings_remotos")
+      .select("*")
+      .eq("fecha", fechaSeleccionada)
+      .order("creado_en", { ascending: false });
+    if (pingsData) {
+      setPings(pingsData);
+      const pingIds = pingsData.map((p) => p.id);
+      if (pingIds.length > 0) {
+        const { data: respData } = await supabase
+          .from("respuestas_ping")
+          .select("*")
+          .in("ping_id", pingIds);
+        if (respData) setRespuestasPing(respData);
+      } else {
+        setRespuestasPing([]);
+      }
     }
   }
 
-  async function guardarControlDia(e: React.FormEvent) {
+  async function guardarControlDiario(e: React.FormEvent) {
     e.preventDefault();
-    const { error } = await supabase.from('control_diario').upsert({
-      fecha: fechaFiltro,
-      modalidad_oficial: modalidadHoy,
-      codigo_pizarra: codigoPizarra.trim().toUpperCase(),
-      responsable_apertura: responsable,
-    });
-    if (error) alert(error.message);
-    else alert('Configuración del día guardada correctamente.');
-  }
+    setMsgStatus("");
 
-  async function lanzarPingSorpresa() {
-    const codigoAleatorio = 'PING-' + Math.floor(100 + Math.random() * 900);
-    const limite = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    const codigoFinal =
+      modalidadOficial === "REMOTO" && !codigoPizarra.trim()
+        ? "NO_APLICA"
+        : codigoPizarra.trim().toUpperCase();
 
-    const { data, error } = await supabase
-      .from('pings_remotos')
-      .insert({
-        fecha: fechaFiltro,
-        codigo_ping: codigoAleatorio,
-        hora_limite: limite,
-        activo: true,
-      })
-      .select()
-      .single();
+    const { error } = await supabase.from("control_diario").upsert(
+      {
+        fecha: fechaSeleccionada,
+        modalidad_oficial: modalidadOficial,
+        codigo_pizarra: codigoFinal,
+      },
+      { onConflict: "fecha" }
+    );
 
-    if (error) alert(error.message);
-    else {
-      setPingCreado(data);
-      alert(`¡Ping lanzado! Código: ${codigoAleatorio}. Compártelo en el grupo oficial (tienen 10 minutos).`);
+    if (error) {
+      setMsgStatus("Error: " + error.message);
+    } else {
+      setCodigoPizarra(codigoFinal);
+      setMsgStatus("Control diario guardado correctamente.");
     }
   }
 
-  function exportarExcel() {
-    const dataAsistencia = resumen.map((r) => ({
-      Fecha: fechaFiltro,
-      Colaborador: r.nombre,
-      Area: r.area,
-      Jornada: r.tipo_jornada,
-      Estado_Asistencia: r.asistencia?.estado_asistencia || 'AUSENTE',
-      Hora_Ingreso: r.asistencia?.hora_registro || '-',
-      Modalidad: r.asistencia?.modalidad || '-',
-      Dispositivo: r.asistencia?.dispositivo || '-',
-      Entregables_1PM: r.bloque1,
-      Entregables_6PM: r.bloque2,
-      Semaforo_Operativo: r.semaforo,
-      Maps_Campo: r.asistencia?.latitud
-        ? `https://www.google.com/maps?q=${r.asistencia.latitud},${r.asistencia.longitud}`
-        : 'N/A',
-    }));
+  async function lanzarPingRemoto() {
+    setMsgStatus("");
+    const randomNum = Math.floor(100 + Math.random() * 900);
+    const codigoPing = `PING-${randomNum}`;
+    const ahora = new Date();
+    const expira = new Date(ahora.getTime() + 10 * 60000);
 
-    const dataEntregables = entregablesDia.map((e) => ({
-      Fecha: e.fecha,
-      Hora: e.hora_registro,
-      Colaborador: e.colaboradores?.nombre,
-      Area: e.colaboradores?.area,
-      Bloque: e.bloque,
-      ID_Operacion: e.id_operacion_cliente,
-      Descripcion: e.descripcion,
-      Evidencia: e.evidencia,
-    }));
+    const { error } = await supabase.from("pings_remotos").insert({
+      fecha: fechaSeleccionada,
+      codigo_ping: codigoPing,
+      creado_en: ahora.toISOString(),
+      expira_en: expira.toISOString(),
+    });
 
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dataAsistencia), 'Asistencia_Semaforo');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dataEntregables), 'Detalle_Entregables');
-    XLSX.writeFile(wb, `SIGMA_Control_${fechaFiltro}.xlsx`);
+    if (error) {
+      setMsgStatus("Error al lanzar ping: " + error.message);
+    } else {
+      setMsgStatus(`Ping lanzado: ${codigoPing} (válido por 10 minutos).`);
+      cargarTablero();
+    }
+  }
+
+  function evaluarSemaforo(colab: Colaborador, asis?: Asistencia, entsColab: Entregable[] = []) {
+    if (!asis) {
+      return { badge: "Ausente", color: "bg-red-50 text-red-700 border-red-200" };
+    }
+
+    const ahoraLima = new Date().toLocaleTimeString("en-GB", {
+      timeZone: "America/Lima",
+      hour12: false,
+    });
+    const esHoy =
+      fechaSeleccionada === new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+
+    const b1 = entsColab.filter((e) => e.bloque === "BLOQUE_1_13H");
+    const b2 = entsColab.filter((e) => e.bloque === "BLOQUE_2_18H");
+    const esMedioTiempo = colab.tipo_jornada === "MEDIO_TIEMPO";
+
+    // Regla de cierre 18:30 PM -> Día Observado si asistió pero no cerró bloques obligatorios
+    if (!esHoy || ahoraLima >= "18:30:00") {
+      if (b1.length === 0 || (!esMedioTiempo && b2.length === 0)) {
+        return {
+          badge: "Día Observado (Falta corte)",
+          color: "bg-rose-100 text-rose-800 border-rose-300",
+        };
+      }
+    }
+
+    if (entsColab.length === 0) {
+      return {
+        badge: "Asistió sin producción",
+        color: "bg-amber-50 text-amber-800 border-amber-200",
+      };
+    }
+
+    return {
+      badge: "Cumplió / Activo",
+      color: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    };
+  }
+
+  function exportarCSV() {
+    const headers = [
+      "Fecha",
+      "Colaborador",
+      "Area",
+      "Jornada",
+      "Modalidad",
+      "Hora Ingreso",
+      "Puntualidad",
+      "Entregables Bloque 1",
+      "Entregables Bloque 2",
+      "Estado Semaforo",
+      "Detalle Entregables",
+    ];
+
+    const rows = colaboradores.map((c) => {
+      const asis = asistencias.find((a) => a.colaborador_id === c.id);
+      const ents = entregables.filter((e) => e.colaborador_id === c.id);
+      const b1 = ents.filter((e) => e.bloque === "BLOQUE_1_13H").length;
+      const b2 = ents.filter((e) => e.bloque === "BLOQUE_2_18H").length;
+      const sem = evaluarSemaforo(c, asis, ents).badge;
+      const detalle = ents
+        .map((e) => `[${e.hora_registro}] ${e.id_operacion}: ${e.descripcion} (${e.evidencia})`)
+        .join(" | ");
+
+      return [
+        fechaSeleccionada,
+        c.nombre,
+        c.area,
+        c.tipo_jornada,
+        asis?.modalidad || "AUSENTE",
+        asis?.hora_registro || "-",
+        asis?.estado_puntualidad || "-",
+        b1,
+        b2,
+        sem,
+        `"${detalle.replace(/"/g, '""')}"`,
+      ].join(",");
+    });
+
+    const csvContent = "data:text/csv;charset=utf-8,\uFEFF" + [headers.join(","), ...rows].join("\n");
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `SIGMA_Control_${fechaSeleccionada}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   }
 
   if (!autenticado) {
     return (
-      <main className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
-        <form onSubmit={verificarPin} className="bg-white p-6 rounded-2xl max-w-sm w-full space-y-4">
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-blue-700" /> Acceso Gerencia SIGMA
-          </h2>
+      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+        <form onSubmit={verificarPin} className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl space-y-4">
+          <h1 className="text-lg font-extrabold text-slate-900">Acceso Gerencia SIGMA</h1>
           <input
             type="password"
-            placeholder="Ingresa PIN de Administración"
-            value={pin}
-            onChange={(e) => setPin(e.target.value)}
-            className="w-full border rounded-lg p-2.5 text-sm"
+            placeholder="Ingresa PIN operativo"
+            value={pinInput}
+            onChange={(e) => setPinInput(e.target.value)}
+            className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm"
           />
-          <button className="w-full bg-blue-700 text-white font-bold py-2.5 rounded-lg text-sm">Ingresar</button>
+          {pinError && <p className="text-xs text-red-600 font-semibold">{pinError}</p>}
+          <button type="submit" className="w-full bg-blue-600 text-white font-bold py-2.5 rounded-lg text-sm">
+            Ingresar al Dashboard
+          </button>
+          <Link href="/" className="block text-center text-xs text-slate-500 hover:underline">
+            Volver al Portal Colaborador
+          </Link>
         </form>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="min-h-screen bg-slate-100 p-6">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <div className="bg-white p-5 rounded-2xl shadow-sm flex flex-wrap items-center justify-between gap-4">
+    <div className="min-h-screen bg-slate-100 p-4 md:p-8">
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Cabecera */}
+        <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Dashboard Operativo — SIGMA</h1>
-            <p className="text-xs text-slate-500">Control de Asistencia, Campo GPS, Remoto y Micro-Entregables</p>
+            <h1 className="text-xl font-extrabold text-slate-900">Dashboard Operativo — SIGMA</h1>
+            <p className="text-xs text-slate-500">Control de asistencia, bloques 1:00 PM / 6:00 PM y auditoría en vivo</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <input
               type="date"
-              value={fechaFiltro}
-              onChange={(e) => setFechaFiltro(e.target.value)}
-              className="border rounded-lg px-3 py-2 text-sm"
+              value={fechaSeleccionada}
+              onChange={(e) => setFechaSeleccionada(e.target.value)}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold"
             />
             <button
-              onClick={exportarExcel}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2"
+              onClick={exportarCSV}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg"
             >
-              <Download className="w-4 h-4" /> Exportar Excel
+              Exportar Excel
             </button>
+            <button
+              onClick={cargarTablero}
+              className="bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold px-3 py-2 rounded-lg"
+            >
+              Actualizar
+            </button>
+            <Link href="/" className="bg-slate-800 text-white text-xs font-bold px-3.5 py-2 rounded-lg">
+              Portal Colaborador
+            </Link>
           </div>
         </div>
 
+        {msgStatus && (
+          <div className="bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold px-4 py-3 rounded-xl">
+            {msgStatus}
+          </div>
+        )}
+
+        {/* Controles superiores */}
         <div className="grid md:grid-cols-2 gap-6">
-          <form onSubmit={guardarControlDia} className="bg-white p-5 rounded-2xl shadow-sm space-y-3">
-            <h2 className="font-bold text-sm text-slate-800">1. Apertura del Día (Pizarra / Meet)</h2>
+          <form onSubmit={guardarControlDiario} className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
+            <h2 className="text-sm font-extrabold text-slate-800">Configuración del Día (Apertura 8:30 AM)</h2>
             <div className="grid grid-cols-2 gap-3">
-              <select
-                value={modalidadHoy}
-                onChange={(e) => setModalidadHoy(e.target.value as any)}
-                className="border rounded-lg p-2 text-sm"
-              >
-                <option value="PRESENCIAL">PRESENCIAL (Oficina)</option>
-                <option value="REMOTO">REMOTO (Casa / Paro)</option>
-              </select>
-              <input
-                type="text"
-                required
-                placeholder="Código (Ej. SIGMA-84)"
-                value={codigoPizarra}
-                onChange={(e) => setCodigoPizarra(e.target.value)}
-                className="border rounded-lg p-2 text-sm uppercase"
-              />
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Modalidad Oficial</label>
+                <select
+                  value={modalidadOficial}
+                  onChange={(e) => setModalidadOficial(e.target.value)}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="PRESENCIAL">PRESENCIAL (Oficina)</option>
+                  <option value="REMOTO">REMOTO (Meet / Casa)</option>
+                  <option value="HIBRIDO">HÍBRIDO / CAMPO</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Código Pizarra / Meet</label>
+                <input
+                  type="text"
+                  placeholder={modalidadOficial === "REMOTO" ? "NO_APLICA o código Meet" : "EJ. SIGMA-01"}
+                  value={codigoPizarra}
+                  onChange={(e) => setCodigoPizarra(e.target.value)}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono uppercase"
+                />
+              </div>
             </div>
-            <button className="bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-bold">
+            <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-xs">
               Guardar Código del Día
             </button>
           </form>
 
-          <div className="bg-white p-5 rounded-2xl shadow-sm flex flex-col justify-between">
+          <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col justify-between space-y-4">
             <div>
-              <h2 className="font-bold text-sm text-slate-800">2. Control Trabajo Remoto (Ping Sorpresa)</h2>
+              <h2 className="text-sm font-extrabold text-slate-800">Control Trabajo Remoto (Ping Sorpresa)</h2>
               <p className="text-xs text-slate-500 mt-1">
-                Lanza una verificación aleatoria de 10 minutos para confirmar presencia activa frente a la laptop.
+                Lanza un código con ventana de 10 minutos. Último ping hoy:{" "}
+                <span className="font-mono font-bold text-slate-800">{pings[0]?.codigo_ping || "Ninguno"}</span>
+                {pings[0] && ` (${respuestasPing.filter((r) => r.ping_id === pings[0].id).length} respuestas)`}
               </p>
-              {pingCreado && (
-                <div className="mt-2 p-2 bg-amber-100 rounded text-xs font-bold text-amber-900">
-                  Ping Activo: {pingCreado.codigo_ping} (Expira en 10 min)
-                </div>
-              )}
             </div>
             <button
-              onClick={lanzarPingSorpresa}
-              className="mt-3 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 w-fit"
+              type="button"
+              onClick={lanzarPingRemoto}
+              className="w-full bg-orange-600 hover:bg-orange-700 text-white font-bold py-2.5 rounded-xl text-xs"
             >
-              <Radio className="w-4 h-4" /> Lanzar Ping Remoto Ahora
+              Lanzar Ping Remoto Ahora (10 min)
             </button>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-sm overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-800 text-white">
-              <tr>
-                <th className="p-3">Colaborador</th>
-                <th className="p-3">Área / Jornada</th>
-                <th className="p-3">Ingreso</th>
-                <th className="p-3">Modalidad</th>
-                <th className="p-3">Evidencia Campo</th>
-                <th className="p-3">Bloque 1 (1PM)</th>
-                <th className="p-3">Bloque 2 (6PM)</th>
-                <th className="p-3">Semáforo</th>
+        {/* Tabla Principal */}
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold text-slate-600 uppercase">
+                <th className="p-3.5">Colaborador</th>
+                <th className="p-3.5">Área / Jornada</th>
+                <th className="p-3.5">Ingreso</th>
+                <th className="p-3.5">Modalidad</th>
+                <th className="p-3.5">Evidencia Campo</th>
+                <th className="p-3.5">Bloque 1 (1PM)</th>
+                <th className="p-3.5">Bloque 2 (6PM)</th>
+                <th className="p-3.5">Semáforo</th>
+                <th className="p-3.5">Detalle</th>
               </tr>
             </thead>
-            <tbody className="divide-y">
-              {resumen.map((r) => (
-                <tr key={r.id} className="hover:bg-slate-50">
-                  <td className="p-3 font-bold text-slate-900">{r.nombre}</td>
-                  <td className="p-3">
-                    {r.area} <span className="text-slate-400">({r.tipo_jornada})</span>
-                  </td>
-                  <td className="p-3">
-                    {r.asistencia ? `${r.asistencia.hora_registro} (${r.asistencia.estado_asistencia})` : '-'}
-                  </td>
-                  <td className="p-3">{r.asistencia?.modalidad || '-'}</td>
-                  <td className="p-3">
-                    {r.asistencia?.modalidad === 'CAMPO' ? (
-                      <div className="flex gap-2">
-                        <a
-                          href={`https://www.google.com/maps?q=${r.asistencia.latitud},${r.asistencia.longitud}`}
-                          target="_blank"
-                          className="text-blue-600 underline flex items-center gap-0.5"
-                        >
-                          <MapPin className="w-3.5 h-3.5" /> Maps
-                        </a>
-                        {r.asistencia.foto_url && (
-                          <a
-                            href={r.asistencia.foto_url}
-                            target="_blank"
-                            className="text-emerald-600 underline flex items-center gap-0.5"
-                          >
-                            <ImageIcon className="w-3.5 h-3.5" /> Foto
-                          </a>
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {colaboradores.map((c) => {
+                const asis = asistencias.find((a) => a.colaborador_id === c.id);
+                const ents = entregables.filter((e) => e.colaborador_id === c.id);
+                const b1 = ents.filter((e) => e.bloque === "BLOQUE_1_13H");
+                const b2 = ents.filter((e) => e.bloque === "BLOQUE_2_18H");
+                const semaforo = evaluarSemaforo(c, asis, ents);
+                const expandido = colaboradorExpandido === c.id;
+
+                const b1Tarde = b1.some((e) => e.hora_registro > "13:15:00");
+                const b2Tarde = b2.some((e) => e.hora_registro > "18:15:00");
+
+                return (
+                  <React.Fragment key={c.id}>
+                    <tr className="hover:bg-slate-50">
+                      <td className="p-3.5 font-bold text-slate-900">{c.nombre}</td>
+                      <td className="p-3.5 text-slate-600">
+                        {c.area} • <span className="text-[11px]">{c.tipo_jornada}</span>
+                      </td>
+                      <td className="p-3.5">
+                        {asis ? (
+                          <div>
+                            <span className="font-mono font-semibold text-slate-800">{asis.hora_registro}</span>
+                            <span
+                              className={`ml-2 px-2 py-0.5 rounded text-[10px] font-bold ${
+                                asis.estado_puntualidad === "PUNTUAL"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-red-100 text-red-800"
+                              }`}
+                            >
+                              {asis.estado_puntualidad}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Sin registro</span>
                         )}
-                      </div>
-                    ) : (
-                      'N/A'
+                      </td>
+                      <td className="p-3.5 font-semibold text-slate-700">{asis?.modalidad || "-"}</td>
+                      <td className="p-3.5">
+                        {asis?.modalidad === "CAMPO" ? (
+                          <div className="flex gap-2">
+                            {asis.gps_lat_lng && (
+                              <a
+                                href={`https://www.google.com/maps?q=${asis.gps_lat_lng}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-blue-600 underline font-semibold"
+                              >
+                                Maps
+                              </a>
+                            )}
+                            {asis.foto_url && (
+                              <a
+                                href={asis.foto_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-emerald-600 underline font-semibold"
+                              >
+                                Foto
+                              </a>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">N/A</span>
+                        )}
+                      </td>
+                      <td className="p-3.5">
+                        <span className="font-bold text-slate-800">{b1.length}</span>
+                        {b1Tarde && (
+                          <span className="ml-1.5 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-semibold">
+                            Fuera de corte
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-3.5">
+                        {c.tipo_jornada === "MEDIO_TIEMPO" ? (
+                          <span className="text-slate-400">N/A</span>
+                        ) : (
+                          <>
+                            <span className="font-bold text-slate-800">{b2.length}</span>
+                            {b2Tarde && (
+                              <span className="ml-1.5 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-semibold">
+                                Fuera de corte
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </td>
+                      <td className="p-3.5">
+                        <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${semaforo.color}`}>
+                          {semaforo.badge}
+                        </span>
+                      </td>
+                      <td className="p-3.5">
+                        <button
+                          type="button"
+                          onClick={() => setColaboradorExpandido(expandido ? null : c.id)}
+                          className="text-blue-600 hover:underline font-bold text-xs"
+                        >
+                          {expandido ? "Ocultar" : `Ver (${ents.length})`}
+                        </button>
+                      </td>
+                    </tr>
+
+                    {expandido && (
+                      <tr className="bg-slate-50">
+                        <td colSpan={9} className="p-4">
+                          <div className="space-y-2">
+                            <p className="text-xs font-extrabold text-slate-700">
+                              Detalle de Entregables y Pings de {c.nombre}:
+                            </p>
+                            {ents.length === 0 ? (
+                              <p className="text-xs text-slate-500">No ha registrado entregables hoy.</p>
+                            ) : (
+                              <div className="grid gap-2">
+                                {ents.map((ent) => (
+                                  <div
+                                    key={ent.id}
+                                    className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2"
+                                  >
+                                    <div>
+                                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-blue-50 text-blue-700 mr-2">
+                                        {ent.bloque === "BLOQUE_1_13H" ? "1:00 PM" : "6:00 PM"} •{" "}
+                                        {ent.tipo_reporte || "AVANCE"}
+                                      </span>
+                                      <span className="font-bold text-slate-900">{ent.id_operacion}</span>
+                                      <span className="text-slate-400 ml-2 text-[11px]">({ent.hora_registro})</span>
+                                      <p className="text-slate-700 mt-1">{ent.descripcion}</p>
+                                      <p className="text-[11px] text-slate-500 mt-0.5">Respaldo: {ent.evidencia}</p>
+                                    </div>
+                                    {ent.archivo_url && (
+                                      <a
+                                        href={ent.archivo_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="bg-slate-800 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
+                                      >
+                                        Descargar Archivo
+                                      </a>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Respuestas de Ping del colaborador */}
+                            {respuestasPing
+                              .filter((r) => r.colaborador_id === c.id)
+                              .map((r) => (
+                                <div
+                                  key={r.id}
+                                  className="bg-orange-50 border border-orange-200 p-2.5 rounded-lg text-xs text-orange-900"
+                                >
+                                  <span className="font-bold">Respuesta Ping ({r.a_tiempo ? "A tiempo" : "Tarde"}):</span>{" "}
+                                  {r.actividad_actual}
+                                </div>
+                              ))}
+                          </div>
+                        </td>
+                      </tr>
                     )}
-                  </td>
-                  <td className="p-3 font-bold">{r.bloque1}</td>
-                  <td className="p-3 font-bold">{r.bloque2}</td>
-                  <td className="p-3 font-bold">{r.semaforo}</td>
-                </tr>
-              ))}
+                  </React.Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
       </div>
-    </main>
+    </div>
   );
 }
