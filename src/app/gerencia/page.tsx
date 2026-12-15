@@ -64,6 +64,7 @@ export default function PanelGerencia() {
   );
   const [modalidadOficial, setModalidadOficial] = useState("PRESENCIAL");
   const [codigoPizarra, setCodigoPizarra] = useState("");
+  const [ipOficina, setIpOficina] = useState<string>("");
   const [codigoAperturaTemp, setCodigoAperturaTemp] = useState<string | null>(null);
   const [aperturaExpiraEn, setAperturaExpiraEn] = useState<string | null>(null);
   const [pingsAutoActivos, setPingsAutoActivos] = useState<boolean>(false);
@@ -112,11 +113,13 @@ export default function PanelGerencia() {
     if (ctrl) {
       setModalidadOficial(ctrl.modalidad_oficial);
       setCodigoPizarra(ctrl.codigo_pizarra || "");
+      setIpOficina(ctrl.ip_oficina || "");
       setCodigoAperturaTemp(ctrl.codigo_apertura_temp || null);
       setAperturaExpiraEn(ctrl.apertura_expira_en || null);
       setPingsAutoActivos(Boolean(ctrl.pings_auto_activos));
     } else {
       setCodigoPizarra("");
+      setIpOficina("");
       setCodigoAperturaTemp(null);
       setAperturaExpiraEn(null);
       setPingsAutoActivos(false);
@@ -169,6 +172,7 @@ export default function PanelGerencia() {
         fecha: fechaSeleccionada,
         modalidad_oficial: modalidadOficial,
         codigo_pizarra: codigoFinal,
+        ip_oficina: ipOficina || null,
       },
       { onConflict: "fecha" }
     );
@@ -185,6 +189,39 @@ export default function PanelGerencia() {
     }
   }
 
+  async function fijarIpOficinaActual() {
+    setMsgStatus("");
+    try {
+      const res = await fetch("/api/ip");
+      const data = await res.json();
+      const ipDetectada = data.ip;
+
+      if (!ipDetectada || ipDetectada === "DESCONOCIDA") {
+        setMsgStatus("No se pudo detectar tu IP pública actual.");
+        return;
+      }
+
+      const { error } = await supabase.from("control_diario").upsert(
+        {
+          fecha: fechaSeleccionada,
+          modalidad_oficial: modalidadOficial,
+          codigo_pizarra: modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra || "SIGMA-01",
+          ip_oficina: ipDetectada,
+        },
+        { onConflict: "fecha" }
+      );
+
+      if (error) {
+        setMsgStatus("Error al guardar IP: " + error.message);
+      } else {
+        setIpOficina(ipDetectada);
+        setMsgStatus(`IP de Oficina fijada hoy: ${ipDetectada}. Solo quienes estén en esta red podrán marcar PRESENCIAL.`);
+      }
+    } catch {
+      setMsgStatus("Error de conexión al consultar la IP.");
+    }
+  }
+
   async function abrirVentanaIngresoTemporal() {
     setMsgStatus("");
     const randomNum = Math.floor(100 + Math.random() * 900);
@@ -197,6 +234,7 @@ export default function PanelGerencia() {
         fecha: fechaSeleccionada,
         modalidad_oficial: modalidadOficial,
         codigo_pizarra: modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra || "SIGMA-01",
+        ip_oficina: ipOficina || null,
         codigo_apertura_temp: code,
         apertura_expira_en: expira.toISOString(),
       },
@@ -218,7 +256,6 @@ export default function PanelGerencia() {
 
     const ahora = new Date();
     const inserts = colaboradores.map((c) => {
-      // Desfase aleatorio entre 1 y 20 minutos para que no le salga a todos a la vez
       const offsetMinutos = Math.floor(1 + Math.random() * 20);
       const visibleDesde = new Date(ahora.getTime() + offsetMinutos * 60000);
       const expiraEn = new Date(visibleDesde.getTime() + 7 * 60000);
@@ -245,6 +282,7 @@ export default function PanelGerencia() {
         fecha: fechaSeleccionada,
         modalidad_oficial: modalidadOficial,
         codigo_pizarra: modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra || "SIGMA-01",
+        ip_oficina: ipOficina || null,
         pings_auto_activos: true,
       },
       { onConflict: "fecha" }
@@ -438,7 +476,16 @@ export default function PanelGerencia() {
         {/* Controles superiores */}
         <div className="grid md:grid-cols-2 gap-6">
           <form onSubmit={guardarControlDiario} className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
-            <h2 className="text-sm font-extrabold text-slate-800">Configuración del Día (Apertura 8:30 AM)</h2>
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-extrabold text-slate-800">Configuración del Día (Apertura 8:30 AM)</h2>
+              <button
+                type="button"
+                onClick={fijarIpOficinaActual}
+                className="text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-2.5 py-1 rounded-lg border border-slate-300"
+              >
+                {ipOficina ? `IP Oficina: ${ipOficina}` : "Fijar IP de Oficina"}
+              </button>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">Modalidad Oficial</label>
