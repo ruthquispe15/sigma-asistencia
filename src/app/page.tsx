@@ -17,6 +17,7 @@ interface ControlDiario {
   fecha: string;
   modalidad_oficial: string;
   codigo_pizarra: string;
+  ip_oficina?: string | null;
   codigo_apertura_temp?: string | null;
   apertura_expira_en?: string | null;
   pings_auto_activos?: boolean;
@@ -97,7 +98,6 @@ export default function PortalColaborador() {
         timeZone: "America/Lima",
         hour12: false,
       });
-      // Ignorar horario de refrigerio (13:00 a 14:00) y fuera de jornada
       if (ahoraLima < "08:30:00" || ahoraLima > "18:30:00" || (ahoraLima >= "13:00:00" && ahoraLima <= "14:00:00")) {
         return;
       }
@@ -172,7 +172,6 @@ export default function PortalColaborador() {
       .limit(1);
 
     if (pings && pings.length > 0) {
-      // Verificar si ya respondió este ping
       const { data: yaResp } = await supabase
         .from("respuestas_ping")
         .select("id")
@@ -229,7 +228,6 @@ export default function PortalColaborador() {
     return colab;
   }
 
-  // Verificar si hay Ventana de Apertura Temporal vigente
   const ventanaAperturaVigente =
     controlDiario?.codigo_apertura_temp &&
     controlDiario?.apertura_expira_en &&
@@ -256,13 +254,29 @@ export default function PortalColaborador() {
       return;
     }
 
-    // Regla Anti-AnyDesk en días Remotos: bloquea marcar Presencial si el día oficial es REMOTO
     if (modalidad === "PRESENCIAL" && controlDiario?.modalidad_oficial === "REMOTO") {
       setMensaje({
         tipo: "error",
         texto: "Hoy la modalidad oficial declarada por Gerencia es REMOTO. Selecciona modalidad Remoto o Campo.",
       });
       return;
+    }
+
+    // Validación de IP de Oficina para Presencial (si Gerencia la fijó)
+    if (modalidad === "PRESENCIAL" && controlDiario?.ip_oficina) {
+      try {
+        const resIp = await fetch("/api/ip");
+        const dataIp = await resIp.json();
+        if (dataIp.ip && dataIp.ip !== controlDiario.ip_oficina) {
+          setMensaje({
+            tipo: "error",
+            texto: "No estás conectado a la red Wi-Fi de la oficina de SIGMA. Si trabajas desde casa, marca modalidad REMOTO.",
+          });
+          return;
+        }
+      } catch {
+        // Si falla la consulta de red, continúa con validación de código
+      }
     }
 
     let entroConVentanaTemp = false;
@@ -322,7 +336,6 @@ export default function PortalColaborador() {
         hour12: false,
       });
 
-      // Si entró con la ventana temporal vigente, es PUNTUAL; si no, compara con hora_entrada_limite
       const estadoPuntualidad =
         entroConVentanaTemp || ahoraLima <= colab.hora_entrada_limite ? "PUNTUAL" : "TARDANZA";
 
@@ -506,7 +519,7 @@ export default function PortalColaborador() {
           </Link>
         </div>
 
-        {/* Banner de Ventana Temporal de Apertura (si está activa desde laptop) */}
+        {/* Banner de Ventana Temporal de Apertura */}
         {ventanaAperturaVigente && !esDispositivoMovil() && (
           <div className="mb-5 bg-emerald-50 border border-emerald-300 rounded-xl p-3.5 flex items-center justify-between">
             <div>
