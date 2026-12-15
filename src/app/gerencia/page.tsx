@@ -21,6 +21,7 @@ interface Asistencia {
   estado_puntualidad: string;
   gps_lat_lng: string | null;
   foto_url: string | null;
+  minutos_inactivo?: number;
 }
 
 interface Entregable {
@@ -39,7 +40,9 @@ interface PingRemoto {
   id: string;
   codigo_ping: string;
   creado_en: string;
+  visible_desde?: string;
   expira_en: string;
+  colaborador_id?: string | null;
 }
 
 interface RespuestaPing {
@@ -61,6 +64,9 @@ export default function PanelGerencia() {
   );
   const [modalidadOficial, setModalidadOficial] = useState("PRESENCIAL");
   const [codigoPizarra, setCodigoPizarra] = useState("");
+  const [codigoAperturaTemp, setCodigoAperturaTemp] = useState<string | null>(null);
+  const [aperturaExpiraEn, setAperturaExpiraEn] = useState<string | null>(null);
+  const [pingsAutoActivos, setPingsAutoActivos] = useState<boolean>(false);
 
   const [colaboradores, setColaboradores] = useState<Colaborador[]>([]);
   const [asistencias, setAsistencias] = useState<Asistencia[]>([]);
@@ -106,8 +112,14 @@ export default function PanelGerencia() {
     if (ctrl) {
       setModalidadOficial(ctrl.modalidad_oficial);
       setCodigoPizarra(ctrl.codigo_pizarra || "");
+      setCodigoAperturaTemp(ctrl.codigo_apertura_temp || null);
+      setAperturaExpiraEn(ctrl.apertura_expira_en || null);
+      setPingsAutoActivos(Boolean(ctrl.pings_auto_activos));
     } else {
       setCodigoPizarra("");
+      setCodigoAperturaTemp(null);
+      setAperturaExpiraEn(null);
+      setPingsAutoActivos(false);
     }
 
     const { data: asis } = await supabase
@@ -148,9 +160,9 @@ export default function PanelGerencia() {
     setMsgStatus("");
 
     const codigoFinal =
-      modalidadOficial === "REMOTO" && !codigoPizarra.trim()
+      modalidadOficial === "REMOTO"
         ? "NO_APLICA"
-        : codigoPizarra.trim().toUpperCase();
+        : codigoPizarra.trim().toUpperCase() || "SIGMA-01";
 
     const { error } = await supabase.from("control_diario").upsert(
       {
@@ -165,11 +177,87 @@ export default function PanelGerencia() {
       setMsgStatus("Error: " + error.message);
     } else {
       setCodigoPizarra(codigoFinal);
-      setMsgStatus("Control diario guardado correctamente.");
+      setMsgStatus(
+        modalidadOficial === "REMOTO"
+          ? "Día configurado como REMOTO (código físico deshabilitado para evitar uso por AnyDesk)."
+          : "Control diario guardado correctamente."
+      );
     }
   }
 
-  async function lanzarPingRemoto() {
+  async function abrirVentanaIngresoTemporal() {
+    setMsgStatus("");
+    const randomNum = Math.floor(100 + Math.random() * 900);
+    const code = `IN-${randomNum}`;
+    const ahora = new Date();
+    const expira = new Date(ahora.getTime() + 10 * 60000);
+
+    const { error } = await supabase.from("control_diario").upsert(
+      {
+        fecha: fechaSeleccionada,
+        modalidad_oficial: modalidadOficial,
+        codigo_pizarra: modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra || "SIGMA-01",
+        codigo_apertura_temp: code,
+        apertura_expira_en: expira.toISOString(),
+      },
+      { onConflict: "fecha" }
+    );
+
+    if (error) {
+      setMsgStatus("Error al abrir ventana: " + error.message);
+    } else {
+      setCodigoAperturaTemp(code);
+      setAperturaExpiraEn(expira.toISOString());
+      setMsgStatus(`Ventana de ingreso abierta por 10 min. Código visible en pantalla: ${code}`);
+    }
+  }
+
+  async function programarPingsAleatoriosEscalonados() {
+    setMsgStatus("");
+    if (colaboradores.length === 0) return;
+
+    const ahora = new Date();
+    const inserts = colaboradores.map((c) => {
+      // Desfase aleatorio entre 1 y 20 minutos para que no le salga a todos a la vez
+      const offsetMinutos = Math.floor(1 + Math.random() * 20);
+      const visibleDesde = new Date(ahora.getTime() + offsetMinutos * 60000);
+      const expiraEn = new Date(visibleDesde.getTime() + 7 * 60000);
+      const code = `P-${Math.floor(100 + Math.random() * 900)}`;
+
+      return {
+        fecha: fechaSeleccionada,
+        colaborador_id: c.id,
+        codigo_ping: code,
+        creado_en: ahora.toISOString(),
+        visible_desde: visibleDesde.toISOString(),
+        expira_en: expiraEn.toISOString(),
+      };
+    });
+
+    const { error: pingErr } = await supabase.from("pings_remotos").insert(inserts);
+    if (pingErr) {
+      setMsgStatus("Error programando pings: " + pingErr.message);
+      return;
+    }
+
+    await supabase.from("control_diario").upsert(
+      {
+        fecha: fechaSeleccionada,
+        modalidad_oficial: modalidadOficial,
+        codigo_pizarra: modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra || "SIGMA-01",
+        pings_auto_activos: true,
+      },
+      { onConflict: "fecha" }
+    );
+
+    setPingsAutoActivos(true);
+    setMsgStatus(
+      `Ronda aleatoria programada: ${colaboradores.length} pings individuales con desfase escalonado (ventana de 7 min c/u).`
+    );
+    cargarTablero();
+  }
+
+  async function lanzarPingInmediatoGlobal() {
     setMsgStatus("");
     const randomNum = Math.floor(100 + Math.random() * 900);
     const codigoPing = `PING-${randomNum}`;
@@ -178,15 +266,17 @@ export default function PanelGerencia() {
 
     const { error } = await supabase.from("pings_remotos").insert({
       fecha: fechaSeleccionada,
+      colaborador_id: null,
       codigo_ping: codigoPing,
       creado_en: ahora.toISOString(),
+      visible_desde: ahora.toISOString(),
       expira_en: expira.toISOString(),
     });
 
     if (error) {
       setMsgStatus("Error al lanzar ping: " + error.message);
     } else {
-      setMsgStatus(`Ping lanzado: ${codigoPing} (válido por 10 minutos).`);
+      setMsgStatus(`Ping global lanzado ahora: ${codigoPing} (válido por 10 minutos).`);
       cargarTablero();
     }
   }
@@ -207,7 +297,6 @@ export default function PanelGerencia() {
     const b2 = entsColab.filter((e) => e.bloque === "BLOQUE_2_18H");
     const esMedioTiempo = colab.tipo_jornada === "MEDIO_TIEMPO";
 
-    // Regla de cierre 18:30 PM -> Día Observado si asistió pero no cerró bloques obligatorios
     if (!esHoy || ahoraLima >= "18:30:00") {
       if (b1.length === 0 || (!esMedioTiempo && b2.length === 0)) {
         return {
@@ -239,6 +328,7 @@ export default function PanelGerencia() {
       "Modalidad",
       "Hora Ingreso",
       "Puntualidad",
+      "Max Minutos Inactivo",
       "Entregables Bloque 1",
       "Entregables Bloque 2",
       "Estado Semaforo",
@@ -263,6 +353,7 @@ export default function PanelGerencia() {
         asis?.modalidad || "AUSENTE",
         asis?.hora_registro || "-",
         asis?.estado_puntualidad || "-",
+        asis?.minutos_inactivo ?? 0,
         b1,
         b2,
         sem,
@@ -362,37 +453,62 @@ export default function PanelGerencia() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Código Pizarra / Meet</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Código Pizarra</label>
                 <input
                   type="text"
-                  placeholder={modalidadOficial === "REMOTO" ? "NO_APLICA o código Meet" : "EJ. SIGMA-01"}
-                  value={codigoPizarra}
+                  disabled={modalidadOficial === "REMOTO"}
+                  placeholder={modalidadOficial === "REMOTO" ? "NO_APLICA" : "EJ. SIGMA-01"}
+                  value={modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra}
                   onChange={(e) => setCodigoPizarra(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono uppercase"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono uppercase disabled:bg-slate-100"
                 />
               </div>
             </div>
-            <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-xs">
-              Guardar Código del Día
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-xs">
+                Guardar Modalidad
+              </button>
+              <button
+                type="button"
+                onClick={abrirVentanaIngresoTemporal}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs"
+              >
+                Abrir Ventana Ingreso (10m)
+              </button>
+            </div>
+            {codigoAperturaTemp && aperturaExpiraEn && (
+              <p className="text-[11px] text-emerald-700 font-semibold">
+                Último código temporal: <span className="font-mono">{codigoAperturaTemp}</span> (expira{" "}
+                {new Date(aperturaExpiraEn).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })})
+              </p>
+            )}
           </form>
 
           <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col justify-between space-y-4">
             <div>
-              <h2 className="text-sm font-extrabold text-slate-800">Control Trabajo Remoto (Ping Sorpresa)</h2>
+              <h2 className="text-sm font-extrabold text-slate-800">Control Trabajo Remoto (Pings y Actividad)</h2>
               <p className="text-xs text-slate-500 mt-1">
-                Lanza un código con ventana de 10 minutos. Último ping hoy:{" "}
-                <span className="font-mono font-bold text-slate-800">{pings[0]?.codigo_ping || "Ninguno"}</span>
-                {pings[0] && ` (${respuestasPing.filter((r) => r.ping_id === pings[0].id).length} respuestas)`}
+                Pings emitidos hoy: <span className="font-bold text-slate-800">{pings.length}</span> • Respondidos:{" "}
+                <span className="font-bold text-emerald-700">{respuestasPing.length}</span>
+                {pingsAutoActivos && " • Ronda escalonada activa"}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={lanzarPingRemoto}
-              className="w-full bg-orange-600 hover:bg-orange-700 text-white font-bold py-2.5 rounded-xl text-xs"
-            >
-              Lanzar Ping Remoto Ahora (10 min)
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={programarPingsAleatoriosEscalonados}
+                className="bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-xl text-xs"
+              >
+                Programar Ronda Escalonada
+              </button>
+              <button
+                type="button"
+                onClick={lanzarPingInmediatoGlobal}
+                className="bg-orange-600 hover:bg-orange-700 text-white font-bold py-2.5 rounded-xl text-xs"
+              >
+                Ping Global Ahora (10m)
+              </button>
+            </div>
           </div>
         </div>
 
@@ -405,7 +521,7 @@ export default function PanelGerencia() {
                 <th className="p-3.5">Área / Jornada</th>
                 <th className="p-3.5">Ingreso</th>
                 <th className="p-3.5">Modalidad</th>
-                <th className="p-3.5">Evidencia Campo</th>
+                <th className="p-3.5">Evidencia / Actividad</th>
                 <th className="p-3.5">Bloque 1 (1PM)</th>
                 <th className="p-3.5">Bloque 2 (6PM)</th>
                 <th className="p-3.5">Semáforo</th>
@@ -423,6 +539,7 @@ export default function PanelGerencia() {
 
                 const b1Tarde = b1.some((e) => e.hora_registro > "13:15:00");
                 const b2Tarde = b2.some((e) => e.hora_registro > "18:15:00");
+                const inactivoAlerta = (asis?.minutos_inactivo || 0) >= 45;
 
                 return (
                   <React.Fragment key={c.id}>
@@ -474,6 +591,14 @@ export default function PanelGerencia() {
                               </a>
                             )}
                           </div>
+                        ) : asis ? (
+                          inactivoAlerta ? (
+                            <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
+                              Inactivo {asis.minutos_inactivo}m
+                            </span>
+                          ) : (
+                            <span className="text-emerald-700 font-semibold text-[11px]">Laptop activa</span>
+                          )
                         ) : (
                           <span className="text-slate-400">N/A</span>
                         )}
