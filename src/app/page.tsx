@@ -1,71 +1,99 @@
-'use client';
+"use client";
 
-import React, { useState, useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
-import { Camera, MapPin, Laptop, CheckCircle2, AlertTriangle, Send, Radio } from 'lucide-react';
+import React, { useState, useEffect, useRef } from "react";
+import { supabase } from "@/lib/supabase";
+import Link from "next/link";
+
+interface Colaborador {
+  id: string;
+  nombre: string;
+  correo: string;
+  area: string;
+  tipo_jornada: string;
+  hora_entrada_limite: string;
+}
+
+interface ControlDiario {
+  fecha: string;
+  modalidad_oficial: string;
+  codigo_pizarra: string;
+}
+
+interface PingActivo {
+  id: string;
+  codigo_ping: string;
+  creado_en: string;
+  expira_en: string;
+}
 
 export default function PortalColaborador() {
-  const [tab, setTab] = useState<'asistencia' | 'entregables' | 'ping'>('asistencia');
-  const [colaboradores, setColaboradores] = useState<any[]>([]);
-  const [controlDia, setControlDia] = useState<any>(null);
-  const [pingActivo, setPingActivo] = useState<any>(null);
-  const [esMovil, setEsMovil] = useState(false);
+  const [tab, setTab] = useState<"asistencia" | "entregables" | "ping">("asistencia");
+  const [colaboradores, setColaboradores] = useState<Colaborador[]>([]);
+  const [controlDiario, setControlDiario] = useState<ControlDiario | null>(null);
+  const [pingActivo, setPingActivo] = useState<PingActivo | null>(null);
 
-  const [colabId, setColabId] = useState('');
-  const [correo, setCorreo] = useState('');
-  const [modalidad, setModalidad] = useState<'PRESENCIAL' | 'CAMPO' | 'REMOTO'>('PRESENCIAL');
-  const [codigoPizarra, setCodigoPizarra] = useState('');
-  const [fotoBlob, setFotoBlob] = useState<Blob | null>(null);
-  const [previewFoto, setPreviewFoto] = useState('');
+  // Campos comunes
+  const [colaboradorId, setColaboradorId] = useState("");
+  const [correoInput, setCorreoInput] = useState("");
+
+  // Campos Asistencia
+  const [modalidad, setModalidad] = useState<"PRESENCIAL" | "CAMPO" | "REMOTO">("PRESENCIAL");
+  const [codigoInput, setCodigoInput] = useState("");
+  const [gpsCoords, setGpsCoords] = useState<string>("");
+  const [fotoFile, setFotoFile] = useState<File | null>(null);
+  const [fotoPreview, setFotoPreview] = useState<string>("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Campos Entregables (Sin Odoo, adaptado a SIGMA)
+  const [bloque, setBloque] = useState<"BLOQUE_1_13H" | "BLOQUE_2_18H">("BLOQUE_1_13H");
+  const [tipoReporte, setTipoReporte] = useState<"AVANCE_EN_CURSO" | "EXCEL_DIARIO" | "ENTREGABLE_FINAL">("AVANCE_EN_CURSO");
+  const [idOperacion, setIdOperacion] = useState("");
+  const [descripcion, setDescripcion] = useState("");
+  const [evidencia, setEvidencia] = useState("");
+  const [archivoEntregable, setArchivoEntregable] = useState<File | null>(null);
+
+  // Campos Ping Remoto
+  const [codigoPingInput, setCodigoPingInput] = useState("");
+  const [actividadPing, setActividadPing] = useState("");
+
   const [loading, setLoading] = useState(false);
-  const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'err'; texto: string } | null>(null);
+  const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
 
-  const [bloque, setBloque] = useState<'BLOQUE_1' | 'BLOQUE_2'>('BLOQUE_1');
-  const [idOperacion, setIdOperacion] = useState('');
-  const [descripcion, setDescripcion] = useState('');
-  const [evidencia, setEvidencia] = useState('');
-
-  const [codigoPingInput, setCodigoPingInput] = useState('');
-  const [actividadActual, setActividadActual] = useState('');
-
-  const fechaHoyLima = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+  const fechaHoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
 
   useEffect(() => {
-    const movilDetectado =
-      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-      (navigator.maxTouchPoints > 1 && window.innerWidth < 820);
-    setEsMovil(movilDetectado);
-    cargarDatos();
+    cargarDatosIniciales();
   }, []);
 
-  async function cargarDatos() {
+  async function cargarDatosIniciales() {
     const { data: cols } = await supabase
-      .from('colaboradores')
-      .select('*')
-      .eq('activo', true)
-      .order('nombre');
-    if (cols) {
+      .from("colaboradores")
+      .select("*")
+      .eq("activo", true)
+      .order("nombre", { ascending: true });
+
+    if (cols && cols.length > 0) {
       setColaboradores(cols);
-      if (cols.length > 0) setColabId(cols[0].id);
+      setColaboradorId(cols[0].id);
     }
 
     const { data: ctrl } = await supabase
-      .from('control_diario')
-      .select('*')
-      .eq('fecha', fechaHoyLima)
-      .single();
+      .from("control_diario")
+      .select("*")
+      .eq("fecha", fechaHoy)
+      .maybeSingle();
+
     if (ctrl) {
-      setControlDia(ctrl);
-      if (ctrl.modalidad_oficial === 'REMOTO') setModalidad('REMOTO');
+      setControlDiario(ctrl);
     }
 
+    const ahoraISO = new Date().toISOString();
     const { data: pings } = await supabase
-      .from('pings_remotos')
-      .select('*')
-      .eq('fecha', fechaHoyLima)
-      .eq('activo', true)
-      .gte('hora_limite', new Date().toISOString())
-      .order('created_at', { ascending: false })
+      .from("pings_remotos")
+      .select("*")
+      .eq("fecha", fechaHoy)
+      .gte("expira_en", ahoraISO)
+      .order("creado_en", { ascending: false })
       .limit(1);
 
     if (pings && pings.length > 0) {
@@ -73,120 +101,138 @@ export default function PortalColaborador() {
     }
   }
 
-  function handleCapturaFoto(e: React.ChangeEvent<HTMLInputElement>) {
+  function esDispositivoMovil() {
+    if (typeof navigator === "undefined") return false;
+    return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+  }
+
+  function obtenerGPS() {
+    setMensaje(null);
+    if (!navigator.geolocation) {
+      setMensaje({ tipo: "error", texto: "Tu navegador no soporta geolocalización GPS." });
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = `${pos.coords.latitude.toFixed(6)},${pos.coords.longitude.toFixed(6)}`;
+        setGpsCoords(coords);
+      },
+      () => {
+        setMensaje({ tipo: "error", texto: "No se pudo obtener el GPS. Activa los permisos de ubicación." });
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  function manejarFotoCampo(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const maxW = 800;
-        const scale = maxW / img.width;
-        canvas.width = maxW;
-        canvas.height = img.height * scale;
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(
-          (blob) => {
-            if (blob) {
-              setFotoBlob(blob);
-              setPreviewFoto(URL.createObjectURL(blob));
-            }
-          },
-          'image/jpeg',
-          0.7
-        );
-      };
-      img.src = ev.target?.result as string;
-    };
-    reader.readAsDataURL(file);
+    setFotoFile(file);
+    setFotoPreview(URL.createObjectURL(file));
+  }
+
+  function validarColaboradorYCorreo(): Colaborador | null {
+    const colab = colaboradores.find((c) => c.id === colaboradorId);
+    if (!colab) {
+      setMensaje({ tipo: "error", texto: "Selecciona un colaborador válido." });
+      return null;
+    }
+    if (colab.correo.trim().toLowerCase() !== correoInput.trim().toLowerCase()) {
+      setMensaje({ tipo: "error", texto: "El correo corporativo no coincide con el colaborador seleccionado." });
+      return null;
+    }
+    return colab;
   }
 
   async function registrarAsistencia(e: React.FormEvent) {
     e.preventDefault();
     setMensaje(null);
 
-    if ((modalidad === 'PRESENCIAL' || modalidad === 'REMOTO') && esMovil) {
+    const colab = validarColaboradorYCorreo();
+    if (!colab) return;
+
+    const esMovil = esDispositivoMovil();
+
+    if ((modalidad === "PRESENCIAL" || modalidad === "REMOTO") && esMovil) {
       setMensaje({
-        tipo: 'err',
-        texto: `Acceso denegado: En modalidad ${modalidad} debes registrar asistencia obligatoriamente desde tu laptop corporativa.`,
+        tipo: "error",
+        texto: `Bloqueado: La modalidad ${modalidad} solo permite registro desde laptop o PC corporativa (celulares bloqueados).`,
       });
       return;
     }
 
-    const colab = colaboradores.find((c) => c.id === colabId);
-    if (!colab || colab.correo.toLowerCase() !== correo.trim().toLowerCase()) {
-      setMensaje({ tipo: 'err', texto: 'El correo corporativo no coincide con el colaborador seleccionado.' });
-      return;
-    }
-
-    if (modalidad === 'PRESENCIAL' || modalidad === 'REMOTO') {
-      if (!controlDia) {
-        setMensaje({ tipo: 'err', texto: 'Subgerencia aún no ha habilitado el código del día de hoy.' });
+    if (modalidad === "PRESENCIAL" || modalidad === "REMOTO") {
+      if (!controlDiario || !controlDiario.codigo_pizarra) {
+        setMensaje({ tipo: "error", texto: "Gerencia aún no ha habilitado el código del día." });
         return;
       }
-      if (codigoPizarra.trim().toUpperCase() !== controlDia.codigo_pizarra.trim().toUpperCase()) {
-        setMensaje({ tipo: 'err', texto: 'Código incorrecto. Verifica el código escrito en pizarra o dictado en Meet.' });
+      if (codigoInput.trim().toUpperCase() !== controlDiario.codigo_pizarra.trim().toUpperCase()) {
+        setMensaje({ tipo: "error", texto: "Código del día incorrecto. Verifica el código vigente." });
+        return;
+      }
+    }
+
+    if (modalidad === "CAMPO") {
+      if (!gpsCoords) {
+        setMensaje({ tipo: "error", texto: "Debes capturar tu ubicación GPS en vivo antes de registrar." });
+        return;
+      }
+      if (!fotoFile) {
+        setMensaje({ tipo: "error", texto: "Debes tomar una foto en vivo con la cámara en el punto de visita." });
         return;
       }
     }
 
     setLoading(true);
-
     try {
-      let latitud = null;
-      let longitud = null;
-      let foto_url = null;
+      let fotoUrl = null;
 
-      if (modalidad === 'CAMPO') {
-        if (!fotoBlob) {
-          throw new Error('En modalidad Campo debes tomar una foto en vivo en el punto de visita.');
-        }
-        const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
-          navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10000 })
-        );
-        latitud = Number(pos.coords.latitude.toFixed(6));
-        longitud = Number(pos.coords.longitude.toFixed(6));
+      if (modalidad === "CAMPO" && fotoFile) {
+        const ext = fotoFile.name.split(".").pop() || "jpg";
+        const fileName = `${fechaHoy}/${colab.id}-${Date.now()}.${ext}`;
+        const { error: uploadError } = await supabase.storage
+          .from("evidencias-campo")
+          .upload(fileName, fotoFile, { upsert: true });
 
-        const fileName = `${fechaHoyLima}_${colab.nombre.replace(/\s+/g, '_')}_${Date.now()}.jpg`;
-        const { error: upErr } = await supabase.storage
-          .from('evidencias-campo')
-          .upload(fileName, fotoBlob, { contentType: 'image/jpeg' });
+        if (uploadError) throw new Error("Error al subir la foto en vivo: " + uploadError.message);
 
-        if (upErr) throw new Error('Error al subir foto: ' + upErr.message);
-
-        const { data: pubUrl } = supabase.storage.from('evidencias-campo').getPublicUrl(fileName);
-        foto_url = pubUrl.publicUrl;
+        const { data: pubUrl } = supabase.storage.from("evidencias-campo").getPublicUrl(fileName);
+        fotoUrl = pubUrl.publicUrl;
       }
 
-      const horaActualLima = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Lima', hour12: false });
-      const estado_asistencia = horaActualLima <= colab.hora_entrada_limite ? 'PUNTUAL' : 'TARDANZA';
+      const ahoraLima = new Date().toLocaleTimeString("en-GB", {
+        timeZone: "America/Lima",
+        hour12: false,
+      });
+      const estadoPuntualidad = ahoraLima > colab.hora_entrada_limite ? "TARDANZA" : "PUNTUAL";
 
-      const { error: insErr } = await supabase.from('asistencias').insert({
-        fecha: fechaHoyLima,
-        hora_registro: horaActualLima,
+      const { error } = await supabase.from("asistencias").insert({
+        fecha: fechaHoy,
         colaborador_id: colab.id,
         modalidad,
-        codigo_ingresado: modalidad === 'CAMPO' ? 'GPS-CAMPO' : codigoPizarra.trim().toUpperCase(),
-        latitud,
-        longitud,
-        foto_url,
-        dispositivo: esMovil ? 'Móvil (Campo)' : 'Laptop Corporativa',
-        estado_asistencia,
+        hora_registro: ahoraLima,
+        estado_puntualidad: estadoPuntualidad,
+        codigo_usado: modalidad === "CAMPO" ? "GPS+CAMARA" : codigoInput.trim().toUpperCase(),
+        gps_lat_lng: gpsCoords || null,
+        foto_url: fotoUrl,
+        user_agent: navigator.userAgent,
       });
 
-      if (insErr) {
-        if (insErr.code === '23505') throw new Error('Ya registraste tu asistencia el día de hoy.');
-        throw new Error(insErr.message);
+      if (error) {
+        if (error.code === "23505") {
+          throw new Error("Ya registraste tu asistencia el día de hoy.");
+        }
+        throw new Error(error.message);
       }
 
       setMensaje({
-        tipo: 'ok',
-        texto: `Asistencia registrada (${estado_asistencia}) a las ${horaActualLima}.`,
+        tipo: "ok",
+        texto: `Ingreso registrado (${estadoPuntualidad}) a las ${ahoraLima} en modalidad ${modalidad}.`,
       });
-    } catch (err: any) {
-      setMensaje({ tipo: 'err', texto: err.message || 'Error al registrar asistencia.' });
+      setCodigoInput("");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Error inesperado al registrar.";
+      setMensaje({ tipo: "error", texto: msg });
     } finally {
       setLoading(false);
     }
@@ -196,48 +242,71 @@ export default function PortalColaborador() {
     e.preventDefault();
     setMensaje(null);
 
-    if (esMovil && modalidad !== 'CAMPO') {
-      setMensaje({ tipo: 'err', texto: 'Los entregables deben registrarse desde tu laptop corporativa.' });
+    const colab = validarColaboradorYCorreo();
+    if (!colab) return;
+
+    if (!idOperacion.trim() || !descripcion.trim()) {
+      setMensaje({ tipo: "error", texto: "Completa el Cliente/Encargo y la descripción de tu avance." });
       return;
     }
 
-    const colab = colaboradores.find((c) => c.id === colabId);
-    if (!colab || colab.correo.toLowerCase() !== correo.trim().toLowerCase()) {
-      setMensaje({ tipo: 'err', texto: 'El correo corporativo no coincide con el colaborador seleccionado.' });
-      return;
-    }
-
-    if (colab.tipo_jornada === 'MEDIO_TIEMPO' && bloque === 'BLOQUE_2') {
-      setMensaje({ tipo: 'err', texto: 'Tu jornada es MEDIO TIEMPO: solo debes reportar el Bloque 1 (1:00 PM).' });
-      return;
-    }
-
-    if (descripcion.trim().length < 10) {
-      setMensaje({ tipo: 'err', texto: 'Describe con mayor detalle el entregable completado (mínimo 10 caracteres).' });
+    if (!evidencia.trim() && !archivoEntregable) {
+      setMensaje({
+        tipo: "error",
+        texto: "Ingresa un link de Drive / referencia o adjunta el archivo Word/Excel trabajado.",
+      });
       return;
     }
 
     setLoading(true);
-    const horaActualLima = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Lima', hour12: false });
+    try {
+      let archivoUrl = null;
 
-    const { error } = await supabase.from('entregables').insert({
-      fecha: fechaHoyLima,
-      hora_registro: horaActualLima,
-      colaborador_id: colab.id,
-      bloque,
-      id_operacion_cliente: idOperacion.trim().toUpperCase(),
-      descripcion: descripcion.trim(),
-      evidencia: evidencia.trim(),
-    });
+      if (archivoEntregable) {
+        const cleanName = archivoEntregable.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const path = `${fechaHoy}/${colab.id}-${Date.now()}-${cleanName}`;
+        const { error: upErr } = await supabase.storage
+          .from("archivos-entregables")
+          .upload(path, archivoEntregable, { upsert: true });
 
-    setLoading(false);
-    if (error) {
-      setMensaje({ tipo: 'err', texto: error.message });
-    } else {
-      setIdOperacion('');
-      setDescripcion('');
-      setEvidencia('');
-      setMensaje({ tipo: 'ok', texto: `Entregable guardado en ${bloque === 'BLOQUE_1' ? 'Bloque 1 (1:00 PM)' : 'Bloque 2 (6:00 PM)'}.` });
+        if (upErr) throw new Error("Error subiendo archivo: " + upErr.message);
+
+        const { data: pub } = supabase.storage.from("archivos-entregables").getPublicUrl(path);
+        archivoUrl = pub.publicUrl;
+      }
+
+      const ahoraLima = new Date().toLocaleTimeString("en-GB", {
+        timeZone: "America/Lima",
+        hour12: false,
+      });
+
+      const { error } = await supabase.from("entregables").insert({
+        fecha: fechaHoy,
+        colaborador_id: colab.id,
+        bloque,
+        tipo_reporte: tipoReporte,
+        id_operacion: idOperacion.trim(),
+        descripcion: descripcion.trim(),
+        evidencia: evidencia.trim() || (archivoEntregable ? archivoEntregable.name : "Archivo adjunto"),
+        archivo_url: archivoUrl,
+        hora_registro: ahoraLima,
+      });
+
+      if (error) throw new Error(error.message);
+
+      setMensaje({
+        tipo: "ok",
+        texto: `Reporte guardado en ${bloque === "BLOQUE_1_13H" ? "Bloque 1 (1:00 PM)" : "Bloque 2 (6:00 PM)"} a las ${ahoraLima}.`,
+      });
+      setIdOperacion("");
+      setDescripcion("");
+      setEvidencia("");
+      setArchivoEntregable(null);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Error al guardar entregable.";
+      setMensaje({ tipo: "error", texto: msg });
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -245,101 +314,129 @@ export default function PortalColaborador() {
     e.preventDefault();
     setMensaje(null);
 
-    if (esMovil) {
-      setMensaje({ tipo: 'err', texto: 'El Ping Remoto debe responderse obligatoriamente desde tu laptop corporativa.' });
-      return;
-    }
-    if (!pingActivo) return;
+    const colab = validarColaboradorYCorreo();
+    if (!colab) return;
 
-    const colab = colaboradores.find((c) => c.id === colabId);
-    if (!colab || colab.correo.toLowerCase() !== correo.trim().toLowerCase()) {
-      setMensaje({ tipo: 'err', texto: 'Correo corporativo inválido.' });
+    if (esDispositivoMovil()) {
+      setMensaje({ tipo: "error", texto: "El Ping Remoto solo puede responderse desde tu laptop o PC." });
       return;
     }
-    if (codigoPingInput.trim().toUpperCase() !== pingActivo.codigo_ping.trim().toUpperCase()) {
-      setMensaje({ tipo: 'err', texto: 'Código de Ping incorrecto.' });
+
+    if (!pingActivo) {
+      setMensaje({ tipo: "error", texto: "No hay ningún Ping Remoto vigente en este momento." });
+      return;
+    }
+
+    if (codigoPingInput.trim().toUpperCase() !== pingActivo.codigo_ping.toUpperCase()) {
+      setMensaje({ tipo: "error", texto: "El código del Ping Remoto no coincide." });
       return;
     }
 
     setLoading(true);
-    const aTiempo = new Date() <= new Date(pingActivo.hora_limite);
+    try {
+      const ahora = new Date();
+      const expira = new Date(pingActivo.expira_en);
+      const aTiempo = ahora <= expira;
 
-    const { error } = await supabase.from('respuestas_ping').insert({
-      ping_id: pingActivo.id,
-      colaborador_id: colab.id,
-      actividad_actual: actividadActual.trim(),
-      a_tiempo: aTiempo,
-    });
+      const { error } = await supabase.from("respuestas_ping").insert({
+        ping_id: pingActivo.id,
+        colaborador_id: colab.id,
+        actividad_actual: actividadPing.trim(),
+        respondido_en: ahora.toISOString(),
+        a_tiempo: aTiempo,
+      });
 
-    setLoading(false);
-    if (error) {
-      setMensaje({ tipo: 'err', texto: error.code === '23505' ? 'Ya respondiste este Ping.' : error.message });
-    } else {
-      setActividadActual('');
-      setCodigoPingInput('');
-      setMensaje({ tipo: 'ok', texto: aTiempo ? 'Ping remoto confirmado a tiempo.' : 'Ping registrado fuera de tiempo.' });
+      if (error) throw new Error(error.message);
+
+      setMensaje({
+        tipo: "ok",
+        texto: aTiempo
+          ? "Ping Remoto respondido dentro del tiempo límite."
+          : "Ping Remoto registrado fuera de tiempo.",
+      });
+      setCodigoPingInput("");
+      setActividadPing("");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Error al responder ping.";
+      setMensaje({ tipo: "error", texto: msg });
+    } finally {
+      setLoading(false);
     }
   }
 
   return (
-    <main className="min-h-screen bg-slate-100 py-8 px-4">
-      <div className="max-w-lg mx-auto bg-white rounded-2xl shadow-md p-6 border border-slate-200">
-        <div className="flex items-center justify-between border-b pb-4 mb-4">
+    <div className="min-h-screen bg-slate-100 py-8 px-4">
+      <div className="max-w-xl mx-auto bg-white rounded-2xl shadow-md border border-slate-200 p-6">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-5">
           <div>
-            <h1 className="text-xl font-bold text-slate-900">SIGMA COMUNICACIONES</h1>
-            <p className="text-xs text-slate-500">
-              Fecha: {fechaHoyLima} • Día Oficial:{' '}
-              <span className="font-semibold text-blue-700">{controlDia?.modalidad_oficial || 'PRESENCIAL'}</span>
+            <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">SIGMA COMUNICACIONES</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Fecha: <span className="font-semibold text-slate-700">{fechaHoy}</span> • Día Oficial:{" "}
+              <span className="font-bold text-blue-600">{controlDiario?.modalidad_oficial || "PRESENCIAL"}</span>
             </p>
           </div>
-          <a href="/gerencia" className="text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg hover:bg-slate-700">
+          <Link
+            href="/gerencia"
+            className="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition"
+          >
             Gerencia
-          </a>
+          </Link>
         </div>
 
-        {pingActivo && (
-          <div
-            onClick={() => setTab('ping')}
-            className="mb-4 p-3 bg-amber-100 border border-amber-400 rounded-xl flex items-center justify-between cursor-pointer animate-pulse"
-          >
-            <div className="flex items-center gap-2 text-amber-900 text-sm font-semibold">
-              <Radio className="w-5 h-5 text-red-600" />
-              <span>¡PING REMOTO ACTIVO! Responde antes de las {new Date(pingActivo.hora_limite).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</span>
-            </div>
-          </div>
-        )}
-
+        {/* Navegación de 3 pestañas */}
         <div className="grid grid-cols-3 gap-2 mb-6">
           <button
             type="button"
-            onClick={() => { setTab('asistencia'); setMensaje(null); }}
-            className={`py-2 px-3 rounded-lg text-xs font-bold ${tab === 'asistencia' ? 'bg-blue-700 text-white' : 'bg-slate-200 text-slate-700'}`}
+            onClick={() => { setTab("asistencia"); setMensaje(null); }}
+            className={`py-2.5 text-xs font-bold rounded-lg transition ${
+              tab === "asistencia" ? "bg-blue-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+            }`}
           >
             1. Asistencia
           </button>
           <button
             type="button"
-            onClick={() => { setTab('entregables'); setMensaje(null); }}
-            className={`py-2 px-3 rounded-lg text-xs font-bold ${tab === 'entregables' ? 'bg-blue-700 text-white' : 'bg-slate-200 text-slate-700'}`}
+            onClick={() => { setTab("entregables"); setMensaje(null); }}
+            className={`py-2.5 text-xs font-bold rounded-lg transition ${
+              tab === "entregables" ? "bg-blue-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+            }`}
           >
             2. Entregables
           </button>
           <button
             type="button"
-            onClick={() => { setTab('ping'); setMensaje(null); }}
-            className={`py-2 px-3 rounded-lg text-xs font-bold ${tab === 'ping' ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-700'}`}
+            onClick={() => { setTab("ping"); setMensaje(null); }}
+            className={`py-2.5 text-xs font-bold rounded-lg transition relative ${
+              tab === "ping" ? "bg-blue-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+            }`}
           >
             3. Ping Remoto
+            {pingActivo && (
+              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-orange-500 rounded-full animate-ping" />
+            )}
           </button>
         </div>
 
-        <div className="space-y-3 mb-4">
+        {mensaje && (
+          <div
+            className={`mb-5 p-3.5 rounded-xl text-xs font-semibold border ${
+              mensaje.tipo === "ok"
+                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                : "bg-red-50 text-red-800 border-red-200"
+            }`}
+          >
+            {mensaje.texto}
+          </div>
+        )}
+
+        {/* Identificación común */}
+        <div className="space-y-4 mb-5">
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">Colaborador</label>
             <select
-              value={colabId}
-              onChange={(e) => setColabId(e.target.value)}
-              className="w-full border border-slate-300 rounded-lg p-2.5 text-sm bg-white"
+              value={colaboradorId}
+              onChange={(e) => setColaboradorId(e.target.value)}
+              className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-800 bg-white"
             >
               {colaboradores.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -348,27 +445,29 @@ export default function PortalColaborador() {
               ))}
             </select>
           </div>
+
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">Correo Corporativo</label>
             <input
               type="email"
               required
-              value={correo}
-              onChange={(e) => setCorreo(e.target.value)}
               placeholder="usuario@sigmacomunicaciones.com.pe"
-              className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
+              value={correoInput}
+              onChange={(e) => setCorreoInput(e.target.value)}
+              className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-800"
             />
           </div>
         </div>
 
-        {tab === 'asistencia' && (
+        {/* PESTAÑA 1: ASISTENCIA */}
+        {tab === "asistencia" && (
           <form onSubmit={registrarAsistencia} className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Modalidad de Trabajo</label>
               <select
                 value={modalidad}
-                onChange={(e) => setModalidad(e.target.value as any)}
-                className="w-full border border-slate-300 rounded-lg p-2.5 text-sm bg-white"
+                onChange={(e) => setModalidad(e.target.value as "PRESENCIAL" | "CAMPO" | "REMOTO")}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-800 bg-white"
               >
                 <option value="PRESENCIAL">Presencial (Oficina - Código Pizarra)</option>
                 <option value="CAMPO">Campo / Visita a Cliente (GPS + Foto en Vivo)</option>
@@ -376,163 +475,215 @@ export default function PortalColaborador() {
               </select>
             </div>
 
-            {(modalidad === 'PRESENCIAL' || modalidad === 'REMOTO') && (
+            {modalidad !== "CAMPO" ? (
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
-                  <Laptop className="w-4 h-4 text-blue-600" />
-                  {modalidad === 'PRESENCIAL' ? 'Código de Pizarra del Día' : 'Código Dictado en Meet (8:30 AM)'}
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  {modalidad === "PRESENCIAL" ? "Código de Pizarra del Día" : "Código Dictado en Meet / Subgerencia"}
                 </label>
                 <input
                   type="text"
                   required
-                  value={codigoPizarra}
-                  onChange={(e) => setCodigoPizarra(e.target.value)}
-                  placeholder="Ej. SIGMA-105"
-                  className="w-full border border-slate-300 rounded-lg p-2.5 text-sm uppercase"
+                  placeholder="EJ. SIGMA-01"
+                  value={codigoInput}
+                  onChange={(e) => setCodigoInput(e.target.value)}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm uppercase font-mono"
                 />
+              </div>
+            ) : (
+              <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <div>
+                  <button
+                    type="button"
+                    onClick={obtenerGPS}
+                    className="w-full bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-2.5 rounded-lg"
+                  >
+                    {gpsCoords ? `GPS Capturado: ${gpsCoords}` : "1. Capturar Ubicación GPS en Vivo"}
+                  </button>
+                </div>
+
+                <div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={manejarFotoCampo}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-2.5 rounded-lg"
+                  >
+                    {fotoFile ? "Foto Capturada (Cambiar)" : "2. Tomar Foto en Vivo (Cámara)"}
+                  </button>
+                  {fotoPreview && (
+                    <img src={fotoPreview} alt="Vista previa campo" className="mt-2 h-32 w-full object-cover rounded-lg border" />
+                  )}
+                </div>
               </div>
             )}
 
-            {modalidad === 'CAMPO' && (
-              <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl space-y-2">
-                <label className="block text-xs font-bold text-blue-900 flex items-center gap-1">
-                  <Camera className="w-4 h-4" /> Foto en Vivo en el Punto (Sin Galería)
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm transition disabled:opacity-50"
+            >
+              {loading ? "Registrando..." : "Registrar Ingreso"}
+            </button>
+          </form>
+        )}
+
+        {/* PESTAÑA 2: ENTREGABLES ADAPTADOS A SIGMA */}
+        {tab === "entregables" && (
+          <form onSubmit={registrarEntregable} className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Bloque Horario</label>
+                <select
+                  value={bloque}
+                  onChange={(e) => setBloque(e.target.value as "BLOQUE_1_13H" | "BLOQUE_2_18H")}
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-800 bg-white"
+                >
+                  <option value="BLOQUE_1_13H">Bloque 1 (Corte 1:00 PM)</option>
+                  <option value="BLOQUE_2_18H">Bloque 2 (Cierre 6:00 PM)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Tipo de Reporte</label>
+                <select
+                  value={tipoReporte}
+                  onChange={(e) =>
+                    setTipoReporte(e.target.value as "AVANCE_EN_CURSO" | "EXCEL_DIARIO" | "ENTREGABLE_FINAL")
+                  }
+                  className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-800 bg-white"
+                >
+                  <option value="AVANCE_EN_CURSO">Avance en Curso (Multi-día)</option>
+                  <option value="EXCEL_DIARIO">Archivo / Excel Diario (NOC)</option>
+                  <option value="ENTREGABLE_FINAL">Entregable / TDR Finalizado</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Cliente / Proyecto / Solicitante
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Ej. Evento 16 / Encargo Leslie / Mun. Barranco"
+                value={idOperacion}
+                onChange={(e) => setIdOperacion(e.target.value)}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                ¿Qué avanzaste o cerraste hoy?
+              </label>
+              <textarea
+                rows={3}
+                required
+                placeholder="Ej. Edición TDR radio modelo AT700 por 12 meses / Preparación de equipos portafolio..."
+                value={descripcion}
+                onChange={(e) => setDescripcion(e.target.value)}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800"
+              />
+            </div>
+
+            <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Link de Drive, N° Cotización, Guía o Serie/IMEI
+                </label>
+                <input
+                  type="text"
+                  placeholder="https://drive.google.com/... o Cotiz. 045 / IMEI"
+                  value={evidencia}
+                  onChange={(e) => setEvidencia(e.target.value)}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  O adjuntar archivo directo (.doc, .docx, .xlsx, .pdf)
                 </label>
                 <input
                   type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handleCapturaFoto}
-                  className="w-full text-xs"
+                  accept=".doc,.docx,.xls,.xlsx,.pdf,.png,.jpg,.jpeg"
+                  onChange={(e) => setArchivoEntregable(e.target.files?.[0] || null)}
+                  className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
                 />
-                {previewFoto && (
-                  <img src={previewFoto} alt="Vista previa" className="w-full h-40 object-cover rounded-lg border" />
-                )}
-                <p className="text-[11px] text-blue-700 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5" /> Se capturarán tus coordenadas GPS exactas al enviar.
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl text-sm transition disabled:opacity-50"
+            >
+              {loading ? "Guardando reporte..." : "Registrar Micro-Entregable"}
+            </button>
+          </form>
+        )}
+
+        {/* PESTAÑA 3: PING REMOTO */}
+        {tab === "ping" && (
+          <form onSubmit={responderPing} className="space-y-4">
+            {pingActivo ? (
+              <div className="bg-orange-50 border border-orange-200 rounded-xl p-3.5 text-xs text-orange-900">
+                <p className="font-bold">Ping Remoto Activo Detectado</p>
+                <p className="mt-1">
+                  Expira a las:{" "}
+                  <span className="font-mono font-bold">
+                    {new Date(pingActivo.expira_en).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}
+                  </span>
                 </p>
+              </div>
+            ) : (
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600">
+                No hay ningún Ping Remoto activo en este instante.
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm transition"
-            >
-              {loading ? 'Validando y guardando...' : 'Registrar Ingreso'}
-            </button>
-          </form>
-        )}
-
-        {tab === 'entregables' && (
-          <form onSubmit={registrarEntregable} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Bloque Horario</label>
-              <select
-                value={bloque}
-                onChange={(e) => setBloque(e.target.value as any)}
-                className="w-full border border-slate-300 rounded-lg p-2.5 text-sm bg-white"
-              >
-                <option value="BLOQUE_1">Bloque 1 (Corte 1:00 PM)</option>
-                <option value="BLOQUE_2">Bloque 2 (Cierre 6:00 PM - Solo Tiempo Completo)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">ID Operación / Cliente / Odoo</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Código del Ping</label>
               <input
                 type="text"
                 required
-                value={idOperacion}
-                onChange={(e) => setIdOperacion(e.target.value)}
-                placeholder="Ej. S00145 / Mun. San Juan de Miraflores"
-                className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
+                placeholder="EJ. PING-443"
+                value={codigoPingInput}
+                onChange={(e) => setCodigoPingInput(e.target.value)}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase font-mono"
               />
             </div>
+
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Entregable Concreto Completado</label>
-              <textarea
-                rows={2}
-                required
-                value={descripcion}
-                onChange={(e) => setDescripcion(e.target.value)}
-                placeholder="Ej. Cotización enviada y expediente técnico revisado"
-                className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Evidencia (N° Cotización, Factura, Serie/IMEI o Link)</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">¿Qué estás ejecutando ahora mismo?</label>
               <input
                 type="text"
                 required
-                value={evidencia}
-                onChange={(e) => setEvidencia(e.target.value)}
-                placeholder="Ej. COT-2026-089 / Serie 8645210..."
-                className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
+                placeholder="Ej. Revisando TDR AT700 y enviando cuadro a Leslie"
+                value={actividadPing}
+                onChange={(e) => setActividadPing(e.target.value)}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
               />
             </div>
+
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-blue-700 hover:bg-blue-800 text-white font-bold py-3 rounded-xl text-sm flex items-center justify-center gap-2"
+              className="w-full bg-orange-600 hover:bg-orange-700 text-white font-bold py-3 rounded-xl text-sm transition disabled:opacity-50"
             >
-              <Send className="w-4 h-4" /> {loading ? 'Guardando...' : 'Enviar Micro-Entregable'}
+              {loading ? "Enviando..." : "Confirmar Presencia Activa"}
             </button>
           </form>
-        )}
-
-        {tab === 'ping' && (
-          <div className="space-y-4">
-            {!pingActivo ? (
-              <p className="text-sm text-slate-500 text-center py-6">
-                No hay ningún Ping Remoto activo en este momento.
-              </p>
-            ) : (
-              <form onSubmit={responderPing} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Código del Ping Sorpresa</label>
-                  <input
-                    type="text"
-                    required
-                    value={codigoPingInput}
-                    onChange={(e) => setCodigoPingInput(e.target.value)}
-                    placeholder="Código enviado por Subgerencia"
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm uppercase"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">¿Qué actividad exacta estás realizando ahora?</label>
-                  <textarea
-                    rows={2}
-                    required
-                    value={actividadActual}
-                    onChange={(e) => setActividadActual(e.target.value)}
-                    placeholder="Ej. Configurando flota de 12 radios PoC en plataforma"
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3 rounded-xl text-sm"
-                >
-                  Confirmar Presencia en Laptop
-                </button>
-              </form>
-            )}
-          </div>
-        )}
-
-        {mensaje && (
-          <div
-            className={`mt-4 p-3 rounded-xl text-xs font-semibold flex items-start gap-2 ${
-              mensaje.tipo === 'ok' ? 'bg-emerald-100 text-emerald-900' : 'bg-red-100 text-red-900'
-            }`}
-          >
-            {mensaje.tipo === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
-            <span>{mensaje.texto}</span>
-          </div>
         )}
       </div>
-    </main>
+    </div>
   );
 }
