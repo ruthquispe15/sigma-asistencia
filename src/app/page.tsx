@@ -11,7 +11,6 @@ export default function PortalColaborador() {
   const [pingActivo, setPingActivo] = useState<any>(null);
   const [esMovil, setEsMovil] = useState(false);
 
-  // Estados Asistencia
   const [colabId, setColabId] = useState('');
   const [correo, setCorreo] = useState('');
   const [modalidad, setModalidad] = useState<'PRESENCIAL' | 'CAMPO' | 'REMOTO'>('PRESENCIAL');
@@ -21,13 +20,11 @@ export default function PortalColaborador() {
   const [loading, setLoading] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'err'; texto: string } | null>(null);
 
-  // Estados Entregables
   const [bloque, setBloque] = useState<'BLOQUE_1' | 'BLOQUE_2'>('BLOQUE_1');
   const [idOperacion, setIdOperacion] = useState('');
   const [descripcion, setDescripcion] = useState('');
   const [evidencia, setEvidencia] = useState('');
 
-  // Estados Ping Remoto
   const [codigoPingInput, setCodigoPingInput] = useState('');
   const [actividadActual, setActividadActual] = useState('');
 
@@ -314,18 +311,21 @@ export default function PortalColaborador() {
 
         <div className="grid grid-cols-3 gap-2 mb-6">
           <button
+            type="button"
             onClick={() => { setTab('asistencia'); setMensaje(null); }}
             className={`py-2 px-3 rounded-lg text-xs font-bold ${tab === 'asistencia' ? 'bg-blue-700 text-white' : 'bg-slate-200 text-slate-700'}`}
           >
             1. Asistencia
           </button>
           <button
+            type="button"
             onClick={() => { setTab('entregables'); setMensaje(null); }}
             className={`py-2 px-3 rounded-lg text-xs font-bold ${tab === 'entregables' ? 'bg-blue-700 text-white' : 'bg-slate-200 text-slate-700'}`}
           >
             2. Entregables
           </button>
           <button
+            type="button"
             onClick={() => { setTab('ping'); setMensaje(null); }}
             className={`py-2 px-3 rounded-lg text-xs font-bold ${tab === 'ping' ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-700'}`}
           >
@@ -434,4 +434,105 @@ export default function PortalColaborador() {
                 className="w-full border border-slate-300 rounded-lg p-2.5 text-sm bg-white"
               >
                 <option value="BLOQUE_1">Bloque 1 (Corte 1:00 PM)</option>
-                <option value="BLOQUE_2">Bloque 2 (Cierre 6:00 PM - Solo
+                <option value="BLOQUE_2">Bloque 2 (Cierre 6:00 PM - Solo Tiempo Completo)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">ID Operación / Cliente / Odoo</label>
+              <input
+                type="text"
+                required
+                value={idOperacion}
+                onChange={(e) => setIdOperacion(e.target.value)}
+                placeholder="Ej. S00145 / Mun. San Juan de Miraflores"
+                className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Entregable Concreto Completado</label>
+              <textarea
+                rows={2}
+                required
+                value={descripcion}
+                onChange={(e) => setDescripcion(e.target.value)}
+                placeholder="Ej. Cotización enviada y expediente técnico revisado"
+                className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Evidencia (N° Cotización, Factura, Serie/IMEI o Link)</label>
+              <input
+                type="text"
+                required
+                value={evidencia}
+                onChange={(e) => setEvidencia(e.target.value)}
+                placeholder="Ej. COT-2026-089 / Serie 8645210..."
+                className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-blue-700 hover:bg-blue-800 text-white font-bold py-3 rounded-xl text-sm flex items-center justify-center gap-2"
+            >
+              <Send className="w-4 h-4" /> {loading ? 'Guardando...' : 'Enviar Micro-Entregable'}
+            </button>
+          </form>
+        )}
+
+        {tab === 'ping' && (
+          <div className="space-y-4">
+            {!pingActivo ? (
+              <p className="text-sm text-slate-500 text-center py-6">
+                No hay ningún Ping Remoto activo en este momento.
+              </p>
+            ) : (
+              <form onSubmit={responderPing} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Código del Ping Sorpresa</label>
+                  <input
+                    type="text"
+                    required
+                    value={codigoPingInput}
+                    onChange={(e) => setCodigoPingInput(e.target.value)}
+                    placeholder="Código enviado por Subgerencia"
+                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">¿Qué actividad exacta estás realizando ahora?</label>
+                  <textarea
+                    rows={2}
+                    required
+                    value={actividadActual}
+                    onChange={(e) => setActividadActual(e.target.value)}
+                    placeholder="Ej. Configurando flota de 12 radios PoC en plataforma"
+                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3 rounded-xl text-sm"
+                >
+                  Confirmar Presencia en Laptop
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        {mensaje && (
+          <div
+            className={`mt-4 p-3 rounded-xl text-xs font-semibold flex items-start gap-2 ${
+              mensaje.tipo === 'ok' ? 'bg-emerald-100 text-emerald-900' : 'bg-red-100 text-red-900'
+            }`}
+          >
+            {mensaje.tipo === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
+            <span>{mensaje.texto}</span>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
