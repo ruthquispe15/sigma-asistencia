@@ -17,13 +17,18 @@ interface ControlDiario {
   fecha: string;
   modalidad_oficial: string;
   codigo_pizarra: string;
+  codigo_apertura_temp?: string | null;
+  apertura_expira_en?: string | null;
+  pings_auto_activos?: boolean;
 }
 
 interface PingActivo {
   id: string;
   codigo_ping: string;
   creado_en: string;
+  visible_desde?: string;
   expira_en: string;
+  colaborador_id?: string | null;
 }
 
 export default function PortalColaborador() {
@@ -31,6 +36,7 @@ export default function PortalColaborador() {
   const [colaboradores, setColaboradores] = useState<Colaborador[]>([]);
   const [controlDiario, setControlDiario] = useState<ControlDiario | null>(null);
   const [pingActivo, setPingActivo] = useState<PingActivo | null>(null);
+  const [ahoraTick, setAhoraTick] = useState<number>(() => Date.now());
 
   // Campos comunes
   const [colaboradorId, setColaboradorId] = useState("");
@@ -44,7 +50,7 @@ export default function PortalColaborador() {
   const [fotoPreview, setFotoPreview] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Campos Entregables (Sin Odoo, adaptado a SIGMA)
+  // Campos Entregables
   const [bloque, setBloque] = useState<"BLOQUE_1_13H" | "BLOQUE_2_18H">("BLOQUE_1_13H");
   const [tipoReporte, setTipoReporte] = useState<"AVANCE_EN_CURSO" | "EXCEL_DIARIO" | "ENTREGABLE_FINAL">("AVANCE_EN_CURSO");
   const [idOperacion, setIdOperacion] = useState("");
@@ -59,11 +65,75 @@ export default function PortalColaborador() {
   const [loading, setLoading] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
 
+  // Heartbeat de actividad (mouse/teclado)
+  const ultimaInteraccionRef = useRef<number>(Date.now());
+
   const fechaHoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
 
   useEffect(() => {
     cargarDatosIniciales();
+    const timer = setInterval(() => setAhoraTick(Date.now()), 5000);
+    return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (colaboradorId) {
+      buscarPingParaColaborador(colaboradorId);
+    }
+  }, [colaboradorId, ahoraTick]);
+
+  // Detector silencioso de actividad en laptop (Heartbeat cada 15 min)
+  useEffect(() => {
+    const marcarActividad = () => {
+      ultimaInteraccionRef.current = Date.now();
+    };
+    window.addEventListener("mousemove", marcarActividad);
+    window.addEventListener("keydown", marcarActividad);
+    window.addEventListener("click", marcarActividad);
+
+    const intervaloHeartbeat = setInterval(async () => {
+      if (!colaboradorId) return;
+      const ahoraLima = new Date().toLocaleTimeString("en-GB", {
+        timeZone: "America/Lima",
+        hour12: false,
+      });
+      // Ignorar horario de refrigerio (13:00 a 14:00) y fuera de jornada
+      if (ahoraLima < "08:30:00" || ahoraLima > "18:30:00" || (ahoraLima >= "13:00:00" && ahoraLima <= "14:00:00")) {
+        return;
+      }
+
+      const minutosSinActividad = Math.floor((Date.now() - ultimaInteraccionRef.current) / 60000);
+
+      const { data: asisHoy } = await supabase
+        .from("asistencias")
+        .select("id, minutos_inactivo")
+        .eq("fecha", fechaHoy)
+        .eq("colaborador_id", colaboradorId)
+        .maybeSingle();
+
+      if (asisHoy) {
+        if (minutosSinActividad < 15) {
+          await supabase
+            .from("asistencias")
+            .update({ ultima_actividad: new Date().toISOString() })
+            .eq("id", asisHoy.id);
+        } else {
+          const nuevoMax = Math.max(asisHoy.minutos_inactivo || 0, minutosSinActividad);
+          await supabase
+            .from("asistencias")
+            .update({ minutos_inactivo: nuevoMax })
+            .eq("id", asisHoy.id);
+        }
+      }
+    }, 15 * 60 * 1000);
+
+    return () => {
+      window.removeEventListener("mousemove", marcarActividad);
+      window.removeEventListener("keydown", marcarActividad);
+      window.removeEventListener("click", marcarActividad);
+      clearInterval(intervaloHeartbeat);
+    };
+  }, [colaboradorId, fechaHoy]);
 
   async function cargarDatosIniciales() {
     const { data: cols } = await supabase
@@ -75,6 +145,7 @@ export default function PortalColaborador() {
     if (cols && cols.length > 0) {
       setColaboradores(cols);
       setColaboradorId(cols[0].id);
+      buscarPingParaColaborador(cols[0].id);
     }
 
     const { data: ctrl } = await supabase
@@ -86,18 +157,32 @@ export default function PortalColaborador() {
     if (ctrl) {
       setControlDiario(ctrl);
     }
+  }
 
+  async function buscarPingParaColaborador(colabId: string) {
     const ahoraISO = new Date().toISOString();
     const { data: pings } = await supabase
       .from("pings_remotos")
       .select("*")
       .eq("fecha", fechaHoy)
+      .lte("visible_desde", ahoraISO)
       .gte("expira_en", ahoraISO)
+      .or(`colaborador_id.is.null,colaborador_id.eq.${colabId}`)
       .order("creado_en", { ascending: false })
       .limit(1);
 
     if (pings && pings.length > 0) {
-      setPingActivo(pings[0]);
+      // Verificar si ya respondió este ping
+      const { data: yaResp } = await supabase
+        .from("respuestas_ping")
+        .select("id")
+        .eq("ping_id", pings[0].id)
+        .eq("colaborador_id", colabId)
+        .maybeSingle();
+
+      setPingActivo(yaResp ? null : pings[0]);
+    } else {
+      setPingActivo(null);
     }
   }
 
@@ -144,6 +229,16 @@ export default function PortalColaborador() {
     return colab;
   }
 
+  // Verificar si hay Ventana de Apertura Temporal vigente
+  const ventanaAperturaVigente =
+    controlDiario?.codigo_apertura_temp &&
+    controlDiario?.apertura_expira_en &&
+    new Date(controlDiario.apertura_expira_en).getTime() > ahoraTick;
+
+  const segundosRestantesApertura = ventanaAperturaVigente
+    ? Math.max(0, Math.floor((new Date(controlDiario!.apertura_expira_en!).getTime() - ahoraTick) / 1000))
+    : 0;
+
   async function registrarAsistencia(e: React.FormEvent) {
     e.preventDefault();
     setMensaje(null);
@@ -161,15 +256,37 @@ export default function PortalColaborador() {
       return;
     }
 
+    // Regla Anti-AnyDesk en días Remotos: bloquea marcar Presencial si el día oficial es REMOTO
+    if (modalidad === "PRESENCIAL" && controlDiario?.modalidad_oficial === "REMOTO") {
+      setMensaje({
+        tipo: "error",
+        texto: "Hoy la modalidad oficial declarada por Gerencia es REMOTO. Selecciona modalidad Remoto o Campo.",
+      });
+      return;
+    }
+
+    let entroConVentanaTemp = false;
+
     if (modalidad === "PRESENCIAL" || modalidad === "REMOTO") {
-      if (!controlDiario || !controlDiario.codigo_pizarra) {
-        setMensaje({ tipo: "error", texto: "Gerencia aún no ha habilitado el código del día." });
+      const codeEntered = codigoInput.trim().toUpperCase();
+      const matchPizarra =
+        controlDiario?.codigo_pizarra &&
+        controlDiario.codigo_pizarra !== "NO_APLICA" &&
+        codeEntered === controlDiario.codigo_pizarra.trim().toUpperCase();
+
+      const matchTemp =
+        ventanaAperturaVigente &&
+        controlDiario?.codigo_apertura_temp &&
+        codeEntered === controlDiario.codigo_apertura_temp.trim().toUpperCase();
+
+      if (!matchPizarra && !matchTemp) {
+        setMensaje({
+          tipo: "error",
+          texto: "Código incorrecto o la ventana temporal de ingreso ya expiró.",
+        });
         return;
       }
-      if (codigoInput.trim().toUpperCase() !== controlDiario.codigo_pizarra.trim().toUpperCase()) {
-        setMensaje({ tipo: "error", texto: "Código del día incorrecto. Verifica el código vigente." });
-        return;
-      }
+      if (matchTemp) entroConVentanaTemp = true;
     }
 
     if (modalidad === "CAMPO") {
@@ -204,7 +321,10 @@ export default function PortalColaborador() {
         timeZone: "America/Lima",
         hour12: false,
       });
-      const estadoPuntualidad = ahoraLima > colab.hora_entrada_limite ? "TARDANZA" : "PUNTUAL";
+
+      // Si entró con la ventana temporal vigente, es PUNTUAL; si no, compara con hora_entrada_limite
+      const estadoPuntualidad =
+        entroConVentanaTemp || ahoraLima <= colab.hora_entrada_limite ? "PUNTUAL" : "TARDANZA";
 
       const { error } = await supabase.from("asistencias").insert({
         fecha: fechaHoy,
@@ -216,6 +336,8 @@ export default function PortalColaborador() {
         gps_lat_lng: gpsCoords || null,
         foto_url: fotoUrl,
         user_agent: navigator.userAgent,
+        ultima_actividad: new Date().toISOString(),
+        minutos_inactivo: 0,
       });
 
       if (error) {
@@ -323,7 +445,7 @@ export default function PortalColaborador() {
     }
 
     if (!pingActivo) {
-      setMensaje({ tipo: "error", texto: "No hay ningún Ping Remoto vigente en este momento." });
+      setMensaje({ tipo: "error", texto: "No hay ningún Ping Remoto vigente para ti en este momento." });
       return;
     }
 
@@ -356,6 +478,7 @@ export default function PortalColaborador() {
       });
       setCodigoPingInput("");
       setActividadPing("");
+      setPingActivo(null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Error al responder ping.";
       setMensaje({ tipo: "error", texto: msg });
@@ -382,6 +505,48 @@ export default function PortalColaborador() {
             Gerencia
           </Link>
         </div>
+
+        {/* Banner de Ventana Temporal de Apertura (si está activa desde laptop) */}
+        {ventanaAperturaVigente && !esDispositivoMovil() && (
+          <div className="mb-5 bg-emerald-50 border border-emerald-300 rounded-xl p-3.5 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-extrabold text-emerald-900">Ventana de Ingreso Puntual Abierta</p>
+              <p className="text-[11px] text-emerald-700 mt-0.5">
+                Código vigente:{" "}
+                <span className="font-mono font-extrabold bg-white px-2 py-0.5 rounded border border-emerald-300">
+                  {controlDiario?.codigo_apertura_temp}
+                </span>
+              </p>
+            </div>
+            <div className="text-right">
+              <span className="font-mono text-sm font-extrabold text-emerald-800">
+                {Math.floor(segundosRestantesApertura / 60)}:
+                {String(segundosRestantesApertura % 60).padStart(2, "0")}
+              </span>
+              <p className="text-[10px] text-emerald-600">restantes</p>
+            </div>
+          </div>
+        )}
+
+        {/* Banner de Ping Sorpresa Activo */}
+        {pingActivo && (
+          <div className="mb-5 bg-orange-50 border border-orange-300 rounded-xl p-3.5 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-extrabold text-orange-900">Ping Remoto Sorpresa Activo</p>
+              <p className="text-[11px] text-orange-800 mt-0.5">
+                Ingresa el código <span className="font-mono font-bold">{pingActivo.codigo_ping}</span> en la pestaña{" "}
+                <strong>3. Ping Remoto</strong>.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTab("ping")}
+              className="bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
+            >
+              Responder
+            </button>
+          </div>
+        )}
 
         {/* Navegación de 3 pestañas */}
         <div className="grid grid-cols-3 gap-2 mb-6">
@@ -471,14 +636,14 @@ export default function PortalColaborador() {
               >
                 <option value="PRESENCIAL">Presencial (Oficina - Código Pizarra)</option>
                 <option value="CAMPO">Campo / Visita a Cliente (GPS + Foto en Vivo)</option>
-                <option value="REMOTO">Remoto (Solo Laptop + Código Meet)</option>
+                <option value="REMOTO">Remoto (Solo Laptop + Código Meet / Ventana)</option>
               </select>
             </div>
 
             {modalidad !== "CAMPO" ? (
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {modalidad === "PRESENCIAL" ? "Código de Pizarra del Día" : "Código Dictado en Meet / Subgerencia"}
+                  {modalidad === "PRESENCIAL" ? "Código de Pizarra o Ventana" : "Código de Ventana o Meet"}
                 </label>
                 <input
                   type="text"
@@ -534,7 +699,7 @@ export default function PortalColaborador() {
           </form>
         )}
 
-        {/* PESTAÑA 2: ENTREGABLES ADAPTADOS A SIGMA */}
+        {/* PESTAÑA 2: ENTREGABLES */}
         {tab === "entregables" && (
           <form onSubmit={registrarEntregable} className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
@@ -636,7 +801,7 @@ export default function PortalColaborador() {
           <form onSubmit={responderPing} className="space-y-4">
             {pingActivo ? (
               <div className="bg-orange-50 border border-orange-200 rounded-xl p-3.5 text-xs text-orange-900">
-                <p className="font-bold">Ping Remoto Activo Detectado</p>
+                <p className="font-bold">Ping Remoto Activo Detectado: {pingActivo.codigo_ping}</p>
                 <p className="mt-1">
                   Expira a las:{" "}
                   <span className="font-mono font-bold">
@@ -646,7 +811,7 @@ export default function PortalColaborador() {
               </div>
             ) : (
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600">
-                No hay ningún Ping Remoto activo en este instante.
+                No hay ningún Ping Remoto pendiente para tu usuario en este instante.
               </div>
             )}
 
