@@ -173,6 +173,9 @@ export default function PanelGerencia() {
         modalidad_oficial: modalidadOficial,
         codigo_pizarra: codigoFinal,
         ip_oficina: ipOficina || null,
+        ...(modalidadOficial === "PRESENCIAL"
+          ? { codigo_apertura_temp: null, apertura_expira_en: null }
+          : {}),
       },
       { onConflict: "fecha" }
     );
@@ -181,6 +184,10 @@ export default function PanelGerencia() {
       setMsgStatus("Error: " + error.message);
     } else {
       setCodigoPizarra(codigoFinal);
+      if (modalidadOficial === "PRESENCIAL") {
+        setCodigoAperturaTemp(null);
+        setAperturaExpiraEn(null);
+      }
       setMsgStatus(
         modalidadOficial === "REMOTO"
           ? "Día configurado como REMOTO (código físico deshabilitado para evitar uso por AnyDesk)."
@@ -433,6 +440,8 @@ export default function PanelGerencia() {
     );
   }
 
+  const mostrarVentanaTemporal = modalidadOficial !== "PRESENCIAL";
+
   return (
     <div className="min-h-screen bg-slate-100 p-4 md:p-8">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -511,19 +520,28 @@ export default function PanelGerencia() {
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-xs">
+
+            <div className={mostrarVentanaTemporal ? "grid grid-cols-2 gap-2" : ""}>
+              <button
+                type="submit"
+                className={`${
+                  mostrarVentanaTemporal ? "" : "w-full"
+                } bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-xs`}
+              >
                 Guardar Modalidad
               </button>
-              <button
-                type="button"
-                onClick={abrirVentanaIngresoTemporal}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs"
-              >
-                Abrir Ventana Ingreso (10m)
-              </button>
+              {mostrarVentanaTemporal && (
+                <button
+                  type="button"
+                  onClick={abrirVentanaIngresoTemporal}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs"
+                >
+                  Abrir Ventana Ingreso (10m)
+                </button>
+              )}
             </div>
-            {codigoAperturaTemp && aperturaExpiraEn && (
+
+            {mostrarVentanaTemporal && codigoAperturaTemp && aperturaExpiraEn && (
               <p className="text-[11px] text-emerald-700 font-semibold">
                 Último código temporal: <span className="font-mono">{codigoAperturaTemp}</span> (expira{" "}
                 {new Date(aperturaExpiraEn).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })})
