@@ -18,6 +18,7 @@ interface Asistencia {
   colaborador_id: string;
   modalidad: string;
   hora_registro: string;
+  hora_retorno_oficina?: string | null;
   estado_puntualidad: string;
   gps_lat_lng: string | null;
   foto_url: string | null;
@@ -372,6 +373,7 @@ export default function PanelGerencia() {
       "Jornada",
       "Modalidad",
       "Hora Ingreso",
+      "Retorno Oficina",
       "Puntualidad",
       "Max Minutos Inactivo",
       "Entregables Bloque 1",
@@ -397,6 +399,7 @@ export default function PanelGerencia() {
         c.tipo_jornada,
         asis?.modalidad || "AUSENTE",
         asis?.hora_registro || "-",
+        asis?.hora_retorno_oficina || "-",
         asis?.estado_puntualidad || "-",
         asis?.minutos_inactivo ?? 0,
         b1,
@@ -631,7 +634,22 @@ export default function PanelGerencia() {
                           <span className="text-slate-400">Sin registro</span>
                         )}
                       </td>
-                      <td className="p-3.5 font-semibold text-slate-700">{asis?.modalidad || "-"}</td>
+                      <td className="p-3.5 font-semibold text-slate-700">
+                        {asis ? (
+                          asis.modalidad === "CAMPO" && asis.hora_retorno_oficina ? (
+                            <div>
+                              <span>CAMPO → OFICINA</span>
+                              <span className="block text-[10px] text-blue-700 font-mono">
+                                Retorno: {asis.hora_retorno_oficina}
+                              </span>
+                            </div>
+                          ) : (
+                            asis.modalidad
+                          )
+                        ) : (
+                          "-"
+                        )}
+                      </td>
                       <td className="p-3.5">
                         {asis?.modalidad === "CAMPO" ? (
                           <div className="flex gap-2">
@@ -747,7 +765,6 @@ export default function PanelGerencia() {
                               </div>
                             )}
 
-                            {/* Respuestas de Ping del colaborador */}
                             {respuestasPing
                               .filter((r) => r.colaborador_id === c.id)
                               .map((r) => (
