@@ -23,6 +23,13 @@ interface ControlDiario {
   pings_auto_activos?: boolean;
 }
 
+interface AsistenciaHoy {
+  id: string;
+  modalidad: string;
+  hora_registro: string;
+  hora_retorno_oficina?: string | null;
+}
+
 interface PingActivo {
   id: string;
   codigo_ping: string;
@@ -36,6 +43,7 @@ export default function PortalColaborador() {
   const [tab, setTab] = useState<"asistencia" | "entregables" | "ping">("asistencia");
   const [colaboradores, setColaboradores] = useState<Colaborador[]>([]);
   const [controlDiario, setControlDiario] = useState<ControlDiario | null>(null);
+  const [asistenciaHoy, setAsistenciaHoy] = useState<AsistenciaHoy | null>(null);
   const [pingActivo, setPingActivo] = useState<PingActivo | null>(null);
   const [ahoraTick, setAhoraTick] = useState<number>(() => Date.now());
 
@@ -46,6 +54,7 @@ export default function PortalColaborador() {
   // Campos Asistencia
   const [modalidad, setModalidad] = useState<"PRESENCIAL" | "CAMPO" | "REMOTO">("PRESENCIAL");
   const [codigoInput, setCodigoInput] = useState("");
+  const [codigoRetornoInput, setCodigoRetornoInput] = useState("");
   const [gpsCoords, setGpsCoords] = useState<string>("");
   const [fotoFile, setFotoFile] = useState<File | null>(null);
   const [fotoPreview, setFotoPreview] = useState<string>("");
@@ -66,9 +75,7 @@ export default function PortalColaborador() {
   const [loading, setLoading] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
 
-  // Heartbeat de actividad (mouse/teclado)
   const ultimaInteraccionRef = useRef<number>(Date.now());
-
   const fechaHoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
 
   useEffect(() => {
@@ -80,6 +87,7 @@ export default function PortalColaborador() {
   useEffect(() => {
     if (colaboradorId) {
       buscarPingParaColaborador(colaboradorId);
+      verificarAsistenciaHoy(colaboradorId);
     }
   }, [colaboradorId, ahoraTick]);
 
@@ -98,7 +106,11 @@ export default function PortalColaborador() {
         timeZone: "America/Lima",
         hour12: false,
       });
-      if (ahoraLima < "08:30:00" || ahoraLima > "18:30:00" || (ahoraLima >= "13:00:00" && ahoraLima <= "14:00:00")) {
+      if (
+        ahoraLima < "08:30:00" ||
+        ahoraLima > "18:30:00" ||
+        (ahoraLima >= "13:00:00" && ahoraLima <= "14:00:00")
+      ) {
         return;
       }
 
@@ -146,6 +158,7 @@ export default function PortalColaborador() {
       setColaboradores(cols);
       setColaboradorId(cols[0].id);
       buscarPingParaColaborador(cols[0].id);
+      verificarAsistenciaHoy(cols[0].id);
     }
 
     const { data: ctrl } = await supabase
@@ -157,6 +170,16 @@ export default function PortalColaborador() {
     if (ctrl) {
       setControlDiario(ctrl);
     }
+  }
+
+  async function verificarAsistenciaHoy(colabId: string) {
+    const { data } = await supabase
+      .from("asistencias")
+      .select("id, modalidad, hora_registro, hora_retorno_oficina")
+      .eq("fecha", fechaHoy)
+      .eq("colaborador_id", colabId)
+      .maybeSingle();
+    setAsistenciaHoy(data || null);
   }
 
   async function buscarPingParaColaborador(colabId: string) {
@@ -262,7 +285,6 @@ export default function PortalColaborador() {
       return;
     }
 
-    // Validación de IP de Oficina para Presencial (si Gerencia la fijó)
     if (modalidad === "PRESENCIAL" && controlDiario?.ip_oficina) {
       try {
         const resIp = await fetch("/api/ip");
@@ -275,7 +297,7 @@ export default function PortalColaborador() {
           return;
         }
       } catch {
-        // Si falla la consulta de red, continúa con validación de código
+        // Continúa validación de código
       }
     }
 
@@ -365,8 +387,85 @@ export default function PortalColaborador() {
         texto: `Ingreso registrado (${estadoPuntualidad}) a las ${ahoraLima} en modalidad ${modalidad}.`,
       });
       setCodigoInput("");
+      verificarAsistenciaHoy(colab.id);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Error inesperado al registrar.";
+      setMensaje({ tipo: "error", texto: msg });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function registrarRetornoOficina(e: React.FormEvent) {
+    e.preventDefault();
+    setMensaje(null);
+
+    const colab = validarColaboradorYCorreo();
+    if (!colab || !asistenciaHoy) return;
+
+    if (esDispositivoMovil()) {
+      setMensaje({
+        tipo: "error",
+        texto: "El retorno a oficina debe registrarse desde tu laptop o PC en la oficina.",
+      });
+      return;
+    }
+
+    if (controlDiario?.ip_oficina) {
+      try {
+        const resIp = await fetch("/api/ip");
+        const dataIp = await resIp.json();
+        if (dataIp.ip && dataIp.ip !== controlDiario.ip_oficina) {
+          setMensaje({
+            tipo: "error",
+            texto: "No estás conectado al Wi-Fi de la oficina de SIGMA para marcar retorno.",
+          });
+          return;
+        }
+      } catch {
+        // Continúa validación de código
+      }
+    }
+
+    const codeEntered = codigoRetornoInput.trim().toUpperCase();
+    const matchPizarra =
+      controlDiario?.codigo_pizarra &&
+      controlDiario.codigo_pizarra !== "NO_APLICA" &&
+      codeEntered === controlDiario.codigo_pizarra.trim().toUpperCase();
+
+    if (!matchPizarra) {
+      setMensaje({
+        tipo: "error",
+        texto: "Código de pizarra incorrecto. Verifica el código escrito en la oficina.",
+      });
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const ahoraLima = new Date().toLocaleTimeString("en-GB", {
+        timeZone: "America/Lima",
+        hour12: false,
+      });
+
+      const { error } = await supabase
+        .from("asistencias")
+        .update({
+          hora_retorno_oficina: ahoraLima,
+          ultima_actividad: new Date().toISOString(),
+        })
+        .eq("id", asistenciaHoy.id);
+
+      if (error) throw new Error(error.message);
+
+      setMensaje({
+        tipo: "ok",
+        texto: `Retorno a oficina registrado exitosamente a las ${ahoraLima}.`,
+      });
+      setCodigoRetornoInput("");
+      verificarAsistenciaHoy(colab.id);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Error al registrar retorno.";
       setMensaje({ tipo: "error", texto: msg });
     } finally {
       setLoading(false);
@@ -639,77 +738,120 @@ export default function PortalColaborador() {
 
         {/* PESTAÑA 1: ASISTENCIA */}
         {tab === "asistencia" && (
-          <form onSubmit={registrarAsistencia} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Modalidad de Trabajo</label>
-              <select
-                value={modalidad}
-                onChange={(e) => setModalidad(e.target.value as "PRESENCIAL" | "CAMPO" | "REMOTO")}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-800 bg-white"
+          <div className="space-y-5">
+            {/* Si ya marcó CAMPO hoy y aún no marca retorno a oficina, mostrar formulario de retorno */}
+            {asistenciaHoy?.modalidad === "CAMPO" && !asistenciaHoy.hora_retorno_oficina && (
+              <form
+                onSubmit={registrarRetornoOficina}
+                className="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-3"
               >
-                <option value="PRESENCIAL">Presencial (Oficina - Código Pizarra)</option>
-                <option value="CAMPO">Campo / Visita a Cliente (GPS + Foto en Vivo)</option>
-                <option value="REMOTO">Remoto (Solo Laptop + Código Meet / Ventana)</option>
-              </select>
-            </div>
-
-            {modalidad !== "CAMPO" ? (
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {modalidad === "PRESENCIAL" ? "Código de Pizarra o Ventana" : "Código de Ventana o Meet"}
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="EJ. SIGMA-01"
-                  value={codigoInput}
-                  onChange={(e) => setCodigoInput(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm uppercase font-mono"
-                />
-              </div>
-            ) : (
-              <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div>
-                  <button
-                    type="button"
-                    onClick={obtenerGPS}
-                    className="w-full bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-2.5 rounded-lg"
-                  >
-                    {gpsCoords ? `GPS Capturado: ${gpsCoords}` : "1. Capturar Ubicación GPS en Vivo"}
-                  </button>
+                  <p className="text-xs font-extrabold text-blue-900">
+                    ¿Regresaste de Campo a la Oficina de SIGMA?
+                  </p>
+                  <p className="text-[11px] text-blue-700 mt-0.5">
+                    Marcaste ingreso en Campo a las <strong>{asistenciaHoy.hora_registro}</strong>. Ingresa el código de pizarra desde tu laptop en oficina para registrar tu retorno.
+                  </p>
                 </div>
-
-                <div>
+                <div className="flex gap-2">
                   <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={manejarFotoCampo}
-                    className="hidden"
+                    type="text"
+                    required
+                    placeholder="Código Pizarra (Ej. SIGMA-01)"
+                    value={codigoRetornoInput}
+                    onChange={(e) => setCodigoRetornoInput(e.target.value)}
+                    className="flex-1 border border-blue-300 rounded-lg px-3 py-2 text-xs uppercase font-mono bg-white"
                   />
                   <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-2.5 rounded-lg"
+                    type="submit"
+                    disabled={loading}
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3.5 py-2 rounded-lg text-xs"
                   >
-                    {fotoFile ? "Foto Capturada (Cambiar)" : "2. Tomar Foto en Vivo (Cámara)"}
+                    Registrar Retorno
                   </button>
-                  {fotoPreview && (
-                    <img src={fotoPreview} alt="Vista previa campo" className="mt-2 h-32 w-full object-cover rounded-lg border" />
-                  )}
                 </div>
+              </form>
+            )}
+
+            {asistenciaHoy?.hora_retorno_oficina && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-800 font-semibold">
+                Ingreso en Campo ({asistenciaHoy.hora_registro}) • Retorno a Oficina registrado a las{" "}
+                <strong>{asistenciaHoy.hora_retorno_oficina}</strong>.
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm transition disabled:opacity-50"
-            >
-              {loading ? "Registrando..." : "Registrar Ingreso"}
-            </button>
-          </form>
+            <form onSubmit={registrarAsistencia} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Modalidad de Trabajo</label>
+                <select
+                  value={modalidad}
+                  onChange={(e) => setModalidad(e.target.value as "PRESENCIAL" | "CAMPO" | "REMOTO")}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-800 bg-white"
+                >
+                  <option value="PRESENCIAL">Presencial (Oficina - Código Pizarra)</option>
+                  <option value="CAMPO">Campo / Visita a Cliente (GPS + Foto en Vivo)</option>
+                  <option value="REMOTO">Remoto (Solo Laptop + Código Meet / Ventana)</option>
+                </select>
+              </div>
+
+              {modalidad !== "CAMPO" ? (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {modalidad === "PRESENCIAL" ? "Código de Pizarra o Ventana" : "Código de Ventana o Meet"}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="EJ. SIGMA-01"
+                    value={codigoInput}
+                    onChange={(e) => setCodigoInput(e.target.value)}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm uppercase font-mono"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                  <div>
+                    <button
+                      type="button"
+                      onClick={obtenerGPS}
+                      className="w-full bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-2.5 rounded-lg"
+                    >
+                      {gpsCoords ? `GPS Capturado: ${gpsCoords}` : "1. Capturar Ubicación GPS en Vivo"}
+                    </button>
+                  </div>
+
+                  <div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={manejarFotoCampo}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-2.5 rounded-lg"
+                    >
+                      {fotoFile ? "Foto Capturada (Cambiar)" : "2. Tomar Foto en Vivo (Cámara)"}
+                    </button>
+                    {fotoPreview && (
+                      <img src={fotoPreview} alt="Vista previa campo" className="mt-2 h-32 w-full object-cover rounded-lg border" />
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm transition disabled:opacity-50"
+              >
+                {loading ? "Registrando..." : "Registrar Ingreso"}
+              </button>
+            </form>
+          </div>
         )}
 
         {/* PESTAÑA 2: ENTREGABLES */}
