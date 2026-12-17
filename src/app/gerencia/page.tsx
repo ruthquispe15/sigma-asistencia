@@ -406,10 +406,11 @@ export default function PanelGerencia() {
         b2,
         sem,
         `"${detalle.replace(/"/g, '""')}"`,
-      ].join(",");
+      ].join(";");
     });
 
-    const csvContent = "data:text/csv;charset=utf-8,\uFEFF" + [headers.join(","), ...rows].join("\n");
+    const csvContent =
+      "data:text/csv;charset=utf-8,\uFEFFsep=;\n" + [headers.join(";"), ...rows].join("\n");
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
@@ -418,7 +419,6 @@ export default function PanelGerencia() {
     link.click();
     document.body.removeChild(link);
   }
-
   if (!autenticado) {
     return (
       <div className="min-h-screen bg-neutral-900 flex items-center justify-center p-4">
