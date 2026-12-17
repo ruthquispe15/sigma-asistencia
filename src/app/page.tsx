@@ -47,11 +47,9 @@ export default function PortalColaborador() {
   const [pingActivo, setPingActivo] = useState<PingActivo | null>(null);
   const [ahoraTick, setAhoraTick] = useState<number>(() => Date.now());
 
-  // Campos comunes
   const [colaboradorId, setColaboradorId] = useState("");
   const [correoInput, setCorreoInput] = useState("");
 
-  // Campos Asistencia
   const [modalidad, setModalidad] = useState<"PRESENCIAL" | "CAMPO" | "REMOTO">("PRESENCIAL");
   const [codigoInput, setCodigoInput] = useState("");
   const [codigoRetornoInput, setCodigoRetornoInput] = useState("");
@@ -60,7 +58,6 @@ export default function PortalColaborador() {
   const [fotoPreview, setFotoPreview] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Campos Entregables
   const [bloque, setBloque] = useState<"BLOQUE_1_13H" | "BLOQUE_2_18H">("BLOQUE_1_13H");
   const [tipoReporte, setTipoReporte] = useState<"AVANCE_EN_CURSO" | "EXCEL_DIARIO" | "ENTREGABLE_FINAL">("AVANCE_EN_CURSO");
   const [idOperacion, setIdOperacion] = useState("");
@@ -68,7 +65,6 @@ export default function PortalColaborador() {
   const [evidencia, setEvidencia] = useState("");
   const [archivoEntregable, setArchivoEntregable] = useState<File | null>(null);
 
-  // Campos Ping Remoto
   const [codigoPingInput, setCodigoPingInput] = useState("");
   const [actividadPing, setActividadPing] = useState("");
 
@@ -91,7 +87,6 @@ export default function PortalColaborador() {
     }
   }, [colaboradorId, ahoraTick]);
 
-  // Detector silencioso de actividad en laptop (Heartbeat cada 15 min)
   useEffect(() => {
     const marcarActividad = () => {
       ultimaInteraccionRef.current = Date.now();
@@ -600,19 +595,26 @@ export default function PortalColaborador() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 py-8 px-4">
-      <div className="max-w-xl mx-auto bg-white rounded-2xl shadow-md border border-slate-200 p-6">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-5">
-          <div>
-            <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">SIGMA COMUNICACIONES</h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Fecha: <span className="font-semibold text-slate-700">{fechaHoy}</span> • Día Oficial:{" "}
-              <span className="font-bold text-blue-600">{controlDiario?.modalidad_oficial || "PRESENCIAL"}</span>
-            </p>
+    <div className="min-h-screen bg-neutral-100 py-8 px-4">
+      <div className="max-w-xl mx-auto bg-white rounded-2xl shadow-md border-t-4 border-t-red-700 border border-neutral-200 p-6">
+        <div className="flex items-center justify-between border-b border-neutral-100 pb-4 mb-5">
+          <div className="flex items-center gap-3">
+            <img
+              src="/1631354461608.jpg"
+              alt="SIGMA Comunicaciones"
+              className="h-12 w-auto object-contain rounded"
+            />
+            <div>
+              <p className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider">Control Operativo</p>
+              <p className="text-xs text-neutral-600 mt-0.5">
+                {fechaHoy} •{" "}
+                <span className="font-bold text-red-700">{controlDiario?.modalidad_oficial || "PRESENCIAL"}</span>
+              </p>
+            </div>
           </div>
           <Link
             href="/gerencia"
-            className="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition"
+            className="bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition"
           >
             Gerencia
           </Link>
@@ -666,7 +668,7 @@ export default function PortalColaborador() {
             type="button"
             onClick={() => { setTab("asistencia"); setMensaje(null); }}
             className={`py-2.5 text-xs font-bold rounded-lg transition ${
-              tab === "asistencia" ? "bg-blue-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              tab === "asistencia" ? "bg-red-700 text-white shadow-sm" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
             }`}
           >
             1. Asistencia
@@ -675,7 +677,7 @@ export default function PortalColaborador() {
             type="button"
             onClick={() => { setTab("entregables"); setMensaje(null); }}
             className={`py-2.5 text-xs font-bold rounded-lg transition ${
-              tab === "entregables" ? "bg-blue-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              tab === "entregables" ? "bg-red-700 text-white shadow-sm" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
             }`}
           >
             2. Entregables
@@ -684,7 +686,7 @@ export default function PortalColaborador() {
             type="button"
             onClick={() => { setTab("ping"); setMensaje(null); }}
             className={`py-2.5 text-xs font-bold rounded-lg transition relative ${
-              tab === "ping" ? "bg-blue-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              tab === "ping" ? "bg-red-700 text-white shadow-sm" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
             }`}
           >
             3. Ping Remoto
@@ -709,11 +711,11 @@ export default function PortalColaborador() {
         {/* Identificación común */}
         <div className="space-y-4 mb-5">
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Colaborador</label>
+            <label className="block text-xs font-bold text-neutral-700 mb-1">Colaborador</label>
             <select
               value={colaboradorId}
               onChange={(e) => setColaboradorId(e.target.value)}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-800 bg-white"
+              className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm text-neutral-900 bg-white focus:outline-none focus:border-red-700"
             >
               {colaboradores.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -724,14 +726,14 @@ export default function PortalColaborador() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Correo Corporativo</label>
+            <label className="block text-xs font-bold text-neutral-700 mb-1">Correo Corporativo</label>
             <input
               type="email"
               required
               placeholder="usuario@sigmacomunicaciones.com.pe"
               value={correoInput}
               onChange={(e) => setCorreoInput(e.target.value)}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-800"
+              className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm text-neutral-900 focus:outline-none focus:border-red-700"
             />
           </div>
         </div>
@@ -739,17 +741,14 @@ export default function PortalColaborador() {
         {/* PESTAÑA 1: ASISTENCIA */}
         {tab === "asistencia" && (
           <div className="space-y-5">
-            {/* Si ya marcó CAMPO hoy y aún no marca retorno a oficina, mostrar formulario de retorno */}
             {asistenciaHoy?.modalidad === "CAMPO" && !asistenciaHoy.hora_retorno_oficina && (
               <form
                 onSubmit={registrarRetornoOficina}
-                className="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-3"
+                className="bg-neutral-900 text-white rounded-xl p-4 space-y-3"
               >
                 <div>
-                  <p className="text-xs font-extrabold text-blue-900">
-                    ¿Regresaste de Campo a la Oficina de SIGMA?
-                  </p>
-                  <p className="text-[11px] text-blue-700 mt-0.5">
+                  <p className="text-xs font-extrabold">¿Regresaste de Campo a la Oficina de SIGMA?</p>
+                  <p className="text-[11px] text-neutral-300 mt-0.5">
                     Marcaste ingreso en Campo a las <strong>{asistenciaHoy.hora_registro}</strong>. Ingresa el código de pizarra desde tu laptop en oficina para registrar tu retorno.
                   </p>
                 </div>
@@ -760,12 +759,12 @@ export default function PortalColaborador() {
                     placeholder="Código Pizarra (Ej. SIGMA-01)"
                     value={codigoRetornoInput}
                     onChange={(e) => setCodigoRetornoInput(e.target.value)}
-                    className="flex-1 border border-blue-300 rounded-lg px-3 py-2 text-xs uppercase font-mono bg-white"
+                    className="flex-1 border border-neutral-700 rounded-lg px-3 py-2 text-xs uppercase font-mono bg-white text-neutral-900"
                   />
                   <button
                     type="submit"
                     disabled={loading}
-                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3.5 py-2 rounded-lg text-xs"
+                    className="bg-red-700 hover:bg-red-800 text-white font-bold px-3.5 py-2 rounded-lg text-xs"
                   >
                     Registrar Retorno
                   </button>
@@ -782,11 +781,11 @@ export default function PortalColaborador() {
 
             <form onSubmit={registrarAsistencia} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Modalidad de Trabajo</label>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">Modalidad de Trabajo</label>
                 <select
                   value={modalidad}
                   onChange={(e) => setModalidad(e.target.value as "PRESENCIAL" | "CAMPO" | "REMOTO")}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-800 bg-white"
+                  className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm text-neutral-900 bg-white focus:outline-none focus:border-red-700"
                 >
                   <option value="PRESENCIAL">Presencial (Oficina - Código Pizarra)</option>
                   <option value="CAMPO">Campo / Visita a Cliente (GPS + Foto en Vivo)</option>
@@ -796,7 +795,7 @@ export default function PortalColaborador() {
 
               {modalidad !== "CAMPO" ? (
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-neutral-700 mb-1">
                     {modalidad === "PRESENCIAL" ? "Código de Pizarra o Ventana" : "Código de Ventana o Meet"}
                   </label>
                   <input
@@ -805,16 +804,16 @@ export default function PortalColaborador() {
                     placeholder="EJ. SIGMA-01"
                     value={codigoInput}
                     onChange={(e) => setCodigoInput(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm uppercase font-mono"
+                    className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm uppercase font-mono focus:outline-none focus:border-red-700"
                   />
                 </div>
               ) : (
-                <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <div className="space-y-3 bg-neutral-50 p-4 rounded-xl border border-neutral-200">
                   <div>
                     <button
                       type="button"
                       onClick={obtenerGPS}
-                      className="w-full bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-2.5 rounded-lg"
+                      className="w-full bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold py-2.5 rounded-lg"
                     >
                       {gpsCoords ? `GPS Capturado: ${gpsCoords}` : "1. Capturar Ubicación GPS en Vivo"}
                     </button>
@@ -832,7 +831,7 @@ export default function PortalColaborador() {
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-2.5 rounded-lg"
+                      className="w-full bg-red-700 hover:bg-red-800 text-white text-xs font-bold py-2.5 rounded-lg"
                     >
                       {fotoFile ? "Foto Capturada (Cambiar)" : "2. Tomar Foto en Vivo (Cámara)"}
                     </button>
@@ -846,7 +845,7 @@ export default function PortalColaborador() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm transition disabled:opacity-50"
+                className="w-full bg-neutral-900 hover:bg-neutral-800 text-white font-bold py-3 rounded-xl text-sm transition disabled:opacity-50"
               >
                 {loading ? "Registrando..." : "Registrar Ingreso"}
               </button>
@@ -859,11 +858,11 @@ export default function PortalColaborador() {
           <form onSubmit={registrarEntregable} className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Bloque Horario</label>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">Bloque Horario</label>
                 <select
                   value={bloque}
                   onChange={(e) => setBloque(e.target.value as "BLOQUE_1_13H" | "BLOQUE_2_18H")}
-                  className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-800 bg-white"
+                  className="w-full border border-neutral-300 rounded-lg px-2.5 py-2 text-xs text-neutral-900 bg-white"
                 >
                   <option value="BLOQUE_1_13H">Bloque 1 (Corte 1:00 PM)</option>
                   <option value="BLOQUE_2_18H">Bloque 2 (Cierre 6:00 PM)</option>
@@ -871,13 +870,13 @@ export default function PortalColaborador() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Tipo de Reporte</label>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">Tipo de Reporte</label>
                 <select
                   value={tipoReporte}
                   onChange={(e) =>
                     setTipoReporte(e.target.value as "AVANCE_EN_CURSO" | "EXCEL_DIARIO" | "ENTREGABLE_FINAL")
                   }
-                  className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-800 bg-white"
+                  className="w-full border border-neutral-300 rounded-lg px-2.5 py-2 text-xs text-neutral-900 bg-white"
                 >
                   <option value="AVANCE_EN_CURSO">Avance en Curso (Multi-día)</option>
                   <option value="EXCEL_DIARIO">Archivo / Excel Diario (NOC)</option>
@@ -887,7 +886,7 @@ export default function PortalColaborador() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-neutral-700 mb-1">
                 Cliente / Proyecto / Solicitante
               </label>
               <input
@@ -896,12 +895,12 @@ export default function PortalColaborador() {
                 placeholder="Ej. Evento 16 / Encargo Leslie / Mun. Barranco"
                 value={idOperacion}
                 onChange={(e) => setIdOperacion(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800"
+                className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-sm text-neutral-900"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-neutral-700 mb-1">
                 ¿Qué avanzaste o cerraste hoy?
               </label>
               <textarea
@@ -910,13 +909,13 @@ export default function PortalColaborador() {
                 placeholder="Ej. Edición TDR radio modelo AT700 por 12 meses / Preparación de equipos portafolio..."
                 value={descripcion}
                 onChange={(e) => setDescripcion(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800"
+                className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-sm text-neutral-900"
               />
             </div>
 
-            <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3">
+            <div className="bg-neutral-50 p-3.5 rounded-xl border border-neutral-200 space-y-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
                   Link de Drive, N° Cotización, Guía o Serie/IMEI
                 </label>
                 <input
@@ -924,19 +923,19 @@ export default function PortalColaborador() {
                   placeholder="https://drive.google.com/... o Cotiz. 045 / IMEI"
                   value={evidencia}
                   onChange={(e) => setEvidencia(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 bg-white"
+                  className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs text-neutral-900 bg-white"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
                   O adjuntar archivo directo (.doc, .docx, .xlsx, .pdf)
                 </label>
                 <input
                   type="file"
                   accept=".doc,.docx,.xls,.xlsx,.pdf,.png,.jpg,.jpeg"
                   onChange={(e) => setArchivoEntregable(e.target.files?.[0] || null)}
-                  className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                  className="w-full text-xs text-neutral-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-red-50 file:text-red-700 hover:file:bg-red-100"
                 />
               </div>
             </div>
@@ -944,7 +943,7 @@ export default function PortalColaborador() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl text-sm transition disabled:opacity-50"
+              className="w-full bg-red-700 hover:bg-red-800 text-white font-bold py-3 rounded-xl text-sm transition disabled:opacity-50"
             >
               {loading ? "Guardando reporte..." : "Registrar Micro-Entregable"}
             </button>
@@ -965,45 +964,12 @@ export default function PortalColaborador() {
                 </p>
               </div>
             ) : (
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600">
+              <div className="bg-neutral-50 border border-neutral-200 rounded-xl p-3.5 text-xs text-neutral-600">
                 No hay ningún Ping Remoto pendiente para tu usuario en este instante.
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Código del Ping</label>
+              <label className="block text-xs font-bold text-neutral-700 mb-1">Código del Ping</label>
               <input
-                type="text"
-                required
-                placeholder="EJ. PING-443"
-                value={codigoPingInput}
-                onChange={(e) => setCodigoPingInput(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase font-mono"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">¿Qué estás ejecutando ahora mismo?</label>
-              <input
-                type="text"
-                required
-                placeholder="Ej. Revisando TDR AT700 y enviando cuadro a Leslie"
-                value={actividadPing}
-                onChange={(e) => setActividadPing(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-orange-600 hover:bg-orange-700 text-white font-bold py-3 rounded-xl text-sm transition disabled:opacity-50"
-            >
-              {loading ? "Enviando..." : "Confirmar Presencia Activa"}
-            </button>
-          </form>
-        )}
-      </div>
-    </div>
-  );
-}
+                type
