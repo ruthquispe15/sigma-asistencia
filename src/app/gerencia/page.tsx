@@ -421,21 +421,32 @@ export default function PanelGerencia() {
 
   if (!autenticado) {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
-        <form onSubmit={verificarPin} className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl space-y-4">
-          <h1 className="text-lg font-extrabold text-slate-900">Acceso Gerencia SIGMA</h1>
+      <div className="min-h-screen bg-neutral-900 flex items-center justify-center p-4">
+        <form
+          onSubmit={verificarPin}
+          className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl border-t-4 border-t-red-700 space-y-4"
+        >
+          <div className="flex justify-center">
+            <img src="/1631354461608.jpg" alt="SIGMA Comunicaciones" className="h-14 w-auto object-contain" />
+          </div>
+          <h1 className="text-center text-sm font-extrabold text-neutral-800 uppercase tracking-wider">
+            Acceso Gerencia
+          </h1>
           <input
             type="password"
             placeholder="Ingresa PIN operativo"
             value={pinInput}
             onChange={(e) => setPinInput(e.target.value)}
-            className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm"
+            className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-red-700"
           />
-          {pinError && <p className="text-xs text-red-600 font-semibold">{pinError}</p>}
-          <button type="submit" className="w-full bg-blue-600 text-white font-bold py-2.5 rounded-lg text-sm">
+          {pinError && <p className="text-xs text-red-700 font-semibold">{pinError}</p>}
+          <button
+            type="submit"
+            className="w-full bg-red-700 hover:bg-red-800 text-white font-bold py-2.5 rounded-lg text-sm"
+          >
             Ingresar al Dashboard
           </button>
-          <Link href="/" className="block text-center text-xs text-slate-500 hover:underline">
+          <Link href="/" className="block text-center text-xs text-neutral-500 hover:underline">
             Volver al Portal Colaborador
           </Link>
         </form>
@@ -446,20 +457,32 @@ export default function PanelGerencia() {
   const mostrarVentanaTemporal = modalidadOficial !== "PRESENCIAL";
 
   return (
-    <div className="min-h-screen bg-slate-100 p-4 md:p-8">
+    <div className="min-h-screen bg-neutral-100 p-4 md:p-8">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Cabecera */}
-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-extrabold text-slate-900">Dashboard Operativo — SIGMA</h1>
-            <p className="text-xs text-slate-500">Control de asistencia, bloques 1:00 PM / 6:00 PM y auditoría en vivo</p>
+        <div className="bg-white rounded-2xl p-5 shadow-sm border-t-4 border-t-red-700 border border-neutral-200 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <img
+              src="/1631354461608.jpg"
+              alt="SIGMA Comunicaciones"
+              className="h-12 w-auto object-contain"
+            />
+            <div>
+              <h1 className="text-lg font-extrabold text-neutral-900">Dashboard Operativo</h1>
+              <p className="text-xs text-neutral-500">
+                Control de asistencia, bloques 1:00 PM / 6:00 PM y auditoría en vivo
+              </p>
+              <p className="text-xs font-bold text-red-700 mt-0.5">
+                Fecha seleccionada: {fechaSeleccionada}
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <input
               type="date"
               value={fechaSeleccionada}
               onChange={(e) => setFechaSeleccionada(e.target.value)}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold"
+              className="border border-neutral-300 rounded-lg px-3 py-2 text-xs font-semibold"
             />
             <button
               onClick={exportarCSV}
@@ -469,42 +492,42 @@ export default function PanelGerencia() {
             </button>
             <button
               onClick={cargarTablero}
-              className="bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold px-3 py-2 rounded-lg"
+              className="bg-neutral-200 hover:bg-neutral-300 text-neutral-800 text-xs font-bold px-3 py-2 rounded-lg"
             >
               Actualizar
             </button>
-            <Link href="/" className="bg-slate-800 text-white text-xs font-bold px-3.5 py-2 rounded-lg">
+            <Link href="/" className="bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold px-3.5 py-2 rounded-lg">
               Portal Colaborador
             </Link>
           </div>
         </div>
 
         {msgStatus && (
-          <div className="bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold px-4 py-3 rounded-xl">
+          <div className="bg-neutral-900 text-white text-xs font-bold px-4 py-3 rounded-xl">
             {msgStatus}
           </div>
         )}
 
         {/* Controles superiores */}
         <div className="grid md:grid-cols-2 gap-6">
-          <form onSubmit={guardarControlDiario} className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
+          <form onSubmit={guardarControlDiario} className="bg-white rounded-2xl p-5 shadow-sm border border-neutral-200 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-slate-800">Configuración del Día (Apertura 8:30 AM)</h2>
+              <h2 className="text-sm font-extrabold text-neutral-900">Configuración del Día (Apertura 8:30 AM)</h2>
               <button
                 type="button"
                 onClick={fijarIpOficinaActual}
-                className="text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-2.5 py-1 rounded-lg border border-slate-300"
+                className="text-[11px] bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-bold px-2.5 py-1 rounded-lg border border-neutral-300"
               >
                 {ipOficina ? `IP Oficina: ${ipOficina}` : "Fijar IP de Oficina"}
               </button>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Modalidad Oficial</label>
+                <label className="block text-xs font-bold text-neutral-600 mb-1">Modalidad Oficial</label>
                 <select
                   value={modalidadOficial}
                   onChange={(e) => setModalidadOficial(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold"
+                  className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs font-semibold"
                 >
                   <option value="PRESENCIAL">PRESENCIAL (Oficina)</option>
                   <option value="REMOTO">REMOTO (Meet / Casa)</option>
@@ -512,14 +535,14 @@ export default function PanelGerencia() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Código Pizarra</label>
+                <label className="block text-xs font-bold text-neutral-600 mb-1">Código Pizarra</label>
                 <input
                   type="text"
                   disabled={modalidadOficial === "REMOTO"}
                   placeholder={modalidadOficial === "REMOTO" ? "NO_APLICA" : "EJ. SIGMA-01"}
                   value={modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra}
                   onChange={(e) => setCodigoPizarra(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono uppercase disabled:bg-slate-100"
+                  className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs font-mono uppercase disabled:bg-neutral-100"
                 />
               </div>
             </div>
@@ -529,7 +552,7 @@ export default function PanelGerencia() {
                 type="submit"
                 className={`${
                   mostrarVentanaTemporal ? "" : "w-full"
-                } bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-xs`}
+                } bg-red-700 hover:bg-red-800 text-white font-bold py-2.5 rounded-xl text-xs`}
               >
                 Guardar Modalidad
               </button>
@@ -552,11 +575,11 @@ export default function PanelGerencia() {
             )}
           </form>
 
-          <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col justify-between space-y-4">
+          <div className="bg-white rounded-2xl p-5 shadow-sm border border-neutral-200 flex flex-col justify-between space-y-4">
             <div>
-              <h2 className="text-sm font-extrabold text-slate-800">Control Trabajo Remoto (Pings y Actividad)</h2>
-              <p className="text-xs text-slate-500 mt-1">
-                Pings emitidos hoy: <span className="font-bold text-slate-800">{pings.length}</span> • Respondidos:{" "}
+              <h2 className="text-sm font-extrabold text-neutral-900">Control Trabajo Remoto (Pings y Actividad)</h2>
+              <p className="text-xs text-neutral-500 mt-1">
+                Pings emitidos hoy: <span className="font-bold text-neutral-900">{pings.length}</span> • Respondidos:{" "}
                 <span className="font-bold text-emerald-700">{respuestasPing.length}</span>
                 {pingsAutoActivos && " • Ronda escalonada activa"}
               </p>
@@ -565,7 +588,7 @@ export default function PanelGerencia() {
               <button
                 type="button"
                 onClick={programarPingsAleatoriosEscalonados}
-                className="bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-xl text-xs"
+                className="bg-neutral-900 hover:bg-neutral-800 text-white font-bold py-2.5 rounded-xl text-xs"
               >
                 Programar Ronda Escalonada
               </button>
@@ -581,10 +604,10 @@ export default function PanelGerencia() {
         </div>
 
         {/* Tabla Principal */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
+        <div className="bg-white rounded-2xl shadow-sm border border-neutral-200 overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold text-slate-600 uppercase">
+              <tr className="bg-neutral-50 border-b border-neutral-200 text-[11px] font-extrabold text-neutral-600 uppercase">
                 <th className="p-3.5">Colaborador</th>
                 <th className="p-3.5">Área / Jornada</th>
                 <th className="p-3.5">Ingreso</th>
@@ -596,7 +619,7 @@ export default function PanelGerencia() {
                 <th className="p-3.5">Detalle</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
+            <tbody className="divide-y divide-neutral-100 text-xs">
               {colaboradores.map((c) => {
                 const asis = asistencias.find((a) => a.colaborador_id === c.id);
                 const ents = entregables.filter((e) => e.colaborador_id === c.id);
@@ -611,15 +634,15 @@ export default function PanelGerencia() {
 
                 return (
                   <React.Fragment key={c.id}>
-                    <tr className="hover:bg-slate-50">
-                      <td className="p-3.5 font-bold text-slate-900">{c.nombre}</td>
-                      <td className="p-3.5 text-slate-600">
+                    <tr className="hover:bg-neutral-50">
+                      <td className="p-3.5 font-bold text-neutral-900">{c.nombre}</td>
+                      <td className="p-3.5 text-neutral-600">
                         {c.area} • <span className="text-[11px]">{c.tipo_jornada}</span>
                       </td>
                       <td className="p-3.5">
                         {asis ? (
                           <div>
-                            <span className="font-mono font-semibold text-slate-800">{asis.hora_registro}</span>
+                            <span className="font-mono font-semibold text-neutral-900">{asis.hora_registro}</span>
                             <span
                               className={`ml-2 px-2 py-0.5 rounded text-[10px] font-bold ${
                                 asis.estado_puntualidad === "PUNTUAL"
@@ -631,15 +654,15 @@ export default function PanelGerencia() {
                             </span>
                           </div>
                         ) : (
-                          <span className="text-slate-400">Sin registro</span>
+                          <span className="text-neutral-400">Sin registro</span>
                         )}
                       </td>
-                      <td className="p-3.5 font-semibold text-slate-700">
+                      <td className="p-3.5 font-semibold text-neutral-700">
                         {asis ? (
                           asis.modalidad === "CAMPO" && asis.hora_retorno_oficina ? (
                             <div>
                               <span>CAMPO → OFICINA</span>
-                              <span className="block text-[10px] text-blue-700 font-mono">
+                              <span className="block text-[10px] text-red-700 font-mono">
                                 Retorno: {asis.hora_retorno_oficina}
                               </span>
                             </div>
@@ -658,7 +681,7 @@ export default function PanelGerencia() {
                                 href={`https://www.google.com/maps?q=${asis.gps_lat_lng}`}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="text-blue-600 underline font-semibold"
+                                className="text-red-700 underline font-semibold"
                               >
                                 Maps
                               </a>
@@ -683,11 +706,11 @@ export default function PanelGerencia() {
                             <span className="text-emerald-700 font-semibold text-[11px]">Laptop activa</span>
                           )
                         ) : (
-                          <span className="text-slate-400">N/A</span>
+                          <span className="text-neutral-400">N/A</span>
                         )}
                       </td>
                       <td className="p-3.5">
-                        <span className="font-bold text-slate-800">{b1.length}</span>
+                        <span className="font-bold text-neutral-900">{b1.length}</span>
                         {b1Tarde && (
                           <span className="ml-1.5 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-semibold">
                             Fuera de corte
@@ -696,10 +719,10 @@ export default function PanelGerencia() {
                       </td>
                       <td className="p-3.5">
                         {c.tipo_jornada === "MEDIO_TIEMPO" ? (
-                          <span className="text-slate-400">N/A</span>
+                          <span className="text-neutral-400">N/A</span>
                         ) : (
                           <>
-                            <span className="font-bold text-slate-800">{b2.length}</span>
+                            <span className="font-bold text-neutral-900">{b2.length}</span>
                             {b2Tarde && (
                               <span className="ml-1.5 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-semibold">
                                 Fuera de corte
@@ -717,7 +740,7 @@ export default function PanelGerencia() {
                         <button
                           type="button"
                           onClick={() => setColaboradorExpandido(expandido ? null : c.id)}
-                          className="text-blue-600 hover:underline font-bold text-xs"
+                          className="text-red-700 hover:underline font-bold text-xs"
                         >
                           {expandido ? "Ocultar" : `Ver (${ents.length})`}
                         </button>
@@ -725,37 +748,37 @@ export default function PanelGerencia() {
                     </tr>
 
                     {expandido && (
-                      <tr className="bg-slate-50">
+                      <tr className="bg-neutral-50">
                         <td colSpan={9} className="p-4">
                           <div className="space-y-2">
-                            <p className="text-xs font-extrabold text-slate-700">
+                            <p className="text-xs font-extrabold text-neutral-700">
                               Detalle de Entregables y Pings de {c.nombre}:
                             </p>
                             {ents.length === 0 ? (
-                              <p className="text-xs text-slate-500">No ha registrado entregables hoy.</p>
+                              <p className="text-xs text-neutral-500">No ha registrado entregables hoy.</p>
                             ) : (
                               <div className="grid gap-2">
                                 {ents.map((ent) => (
                                   <div
                                     key={ent.id}
-                                    className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2"
+                                    className="bg-white p-3 rounded-xl border border-neutral-200 flex flex-wrap items-center justify-between gap-2"
                                   >
                                     <div>
-                                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-blue-50 text-blue-700 mr-2">
+                                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-red-50 text-red-700 mr-2">
                                         {ent.bloque === "BLOQUE_1_13H" ? "1:00 PM" : "6:00 PM"} •{" "}
                                         {ent.tipo_reporte || "AVANCE"}
                                       </span>
-                                      <span className="font-bold text-slate-900">{ent.id_operacion}</span>
-                                      <span className="text-slate-400 ml-2 text-[11px]">({ent.hora_registro})</span>
-                                      <p className="text-slate-700 mt-1">{ent.descripcion}</p>
-                                      <p className="text-[11px] text-slate-500 mt-0.5">Respaldo: {ent.evidencia}</p>
+                                      <span className="font-bold text-neutral-900">{ent.id_operacion}</span>
+                                      <span className="text-neutral-400 ml-2 text-[11px]">({ent.hora_registro})</span>
+                                      <p className="text-neutral-700 mt-1">{ent.descripcion}</p>
+                                      <p className="text-[11px] text-neutral-500 mt-0.5">Respaldo: {ent.evidencia}</p>
                                     </div>
                                     {ent.archivo_url && (
                                       <a
                                         href={ent.archivo_url}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="bg-slate-800 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
+                                        className="bg-neutral-900 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
                                       >
                                         Descargar Archivo
                                       </a>
