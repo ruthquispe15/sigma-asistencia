@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import Link from "next/link";
 
@@ -13,24 +13,31 @@ interface Colaborador {
   hora_entrada_limite: string;
 }
 
-interface ControlDiario {
-  fecha: string;
-  modalidad_oficial: string;
-  codigo_pizarra: string;
-  ip_oficina?: string | null;
-  codigo_apertura_temp?: string | null;
-  apertura_expira_en?: string | null;
-  pings_auto_activos?: boolean;
-}
-
-interface AsistenciaHoy {
+interface Asistencia {
   id: string;
+  colaborador_id: string;
   modalidad: string;
   hora_registro: string;
   hora_retorno_oficina?: string | null;
+  estado_puntualidad: string;
+  gps_lat_lng: string | null;
+  foto_url: string | null;
+  minutos_inactivo?: number;
 }
 
-interface PingActivo {
+interface Entregable {
+  id: string;
+  colaborador_id: string;
+  bloque: string;
+  tipo_reporte?: string;
+  id_operacion: string;
+  descripcion: string;
+  evidencia: string;
+  archivo_url?: string | null;
+  hora_registro: string;
+}
+
+interface PingRemoto {
   id: string;
   codigo_ping: string;
   creado_en: string;
@@ -39,937 +46,757 @@ interface PingActivo {
   colaborador_id?: string | null;
 }
 
-export default function PortalColaborador() {
-  const [tab, setTab] = useState<"asistencia" | "entregables" | "ping">("asistencia");
+interface RespuestaPing {
+  id: string;
+  ping_id: string;
+  colaborador_id: string;
+  actividad_actual: string;
+  respondido_en: string;
+  a_tiempo: boolean;
+}
+
+export default function PanelGerencia() {
+  const [autenticado, setAutenticado] = useState(false);
+  const [pinInput, setPinInput] = useState("");
+  const [pinError, setPinError] = useState("");
+
+  const [fechaSeleccionada, setFechaSeleccionada] = useState(() =>
+    new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" })
+  );
+  const [modalidadOficial, setModalidadOficial] = useState("PRESENCIAL");
+  const [codigoPizarra, setCodigoPizarra] = useState("");
+  const [ipOficina, setIpOficina] = useState<string>("");
+  const [codigoAperturaTemp, setCodigoAperturaTemp] = useState<string | null>(null);
+  const [aperturaExpiraEn, setAperturaExpiraEn] = useState<string | null>(null);
+  const [pingsAutoActivos, setPingsAutoActivos] = useState<boolean>(false);
+
   const [colaboradores, setColaboradores] = useState<Colaborador[]>([]);
-  const [controlDiario, setControlDiario] = useState<ControlDiario | null>(null);
-  const [asistenciaHoy, setAsistenciaHoy] = useState<AsistenciaHoy | null>(null);
-  const [pingActivo, setPingActivo] = useState<PingActivo | null>(null);
-  const [ahoraTick, setAhoraTick] = useState<number>(() => Date.now());
+  const [asistencias, setAsistencias] = useState<Asistencia[]>([]);
+  const [entregables, setEntregables] = useState<Entregable[]>([]);
+  const [pings, setPings] = useState<PingRemoto[]>([]);
+  const [respuestasPing, setRespuestasPing] = useState<RespuestaPing[]>([]);
 
-  const [colaboradorId, setColaboradorId] = useState("");
-  const [correoInput, setCorreoInput] = useState("");
+  const [colaboradorExpandido, setColaboradorExpandido] = useState<string | null>(null);
+  const [msgStatus, setMsgStatus] = useState("");
 
-  const [modalidad, setModalidad] = useState<"PRESENCIAL" | "CAMPO" | "REMOTO">("PRESENCIAL");
-  const [codigoInput, setCodigoInput] = useState("");
-  const [codigoRetornoInput, setCodigoRetornoInput] = useState("");
-  const [gpsCoords, setGpsCoords] = useState<string>("");
-  const [fotoFile, setFotoFile] = useState<File | null>(null);
-  const [fotoPreview, setFotoPreview] = useState<string>("");
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const [bloque, setBloque] = useState<"BLOQUE_1_13H" | "BLOQUE_2_18H">("BLOQUE_1_13H");
-  const [tipoReporte, setTipoReporte] = useState<"AVANCE_EN_CURSO" | "EXCEL_DIARIO" | "ENTREGABLE_FINAL">("AVANCE_EN_CURSO");
-  const [idOperacion, setIdOperacion] = useState("");
-  const [descripcion, setDescripcion] = useState("");
-  const [evidencia, setEvidencia] = useState("");
-  const [archivoEntregable, setArchivoEntregable] = useState<File | null>(null);
-
-  const [codigoPingInput, setCodigoPingInput] = useState("");
-  const [actividadPing, setActividadPing] = useState("");
-
-  const [loading, setLoading] = useState(false);
-  const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
-
-  const ultimaInteraccionRef = useRef<number>(Date.now());
-  const fechaHoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+  const PIN_GERENCIA = "2026SIGMA";
 
   useEffect(() => {
-    cargarDatosIniciales();
-    const timer = setInterval(() => setAhoraTick(Date.now()), 5000);
-    return () => clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    if (colaboradorId) {
-      buscarPingParaColaborador(colaboradorId);
-      verificarAsistenciaHoy(colaboradorId);
+    if (autenticado) {
+      cargarTablero();
     }
-  }, [colaboradorId, ahoraTick]);
+  }, [autenticado, fechaSeleccionada]);
 
-  useEffect(() => {
-    const marcarActividad = () => {
-      ultimaInteraccionRef.current = Date.now();
-    };
-    window.addEventListener("mousemove", marcarActividad);
-    window.addEventListener("keydown", marcarActividad);
-    window.addEventListener("click", marcarActividad);
+  function verificarPin(e: React.FormEvent) {
+    e.preventDefault();
+    if (pinInput.trim() === PIN_GERENCIA) {
+      setAutenticado(true);
+      setPinError("");
+    } else {
+      setPinError("PIN incorrecto.");
+    }
+  }
 
-    const intervaloHeartbeat = setInterval(async () => {
-      if (!colaboradorId) return;
-      const ahoraLima = new Date().toLocaleTimeString("en-GB", {
-        timeZone: "America/Lima",
-        hour12: false,
-      });
-      if (
-        ahoraLima < "08:30:00" ||
-        ahoraLima > "18:30:00" ||
-        (ahoraLima >= "13:00:00" && ahoraLima <= "14:00:00")
-      ) {
-        return;
-      }
-
-      const minutosSinActividad = Math.floor((Date.now() - ultimaInteraccionRef.current) / 60000);
-
-      const { data: asisHoy } = await supabase
-        .from("asistencias")
-        .select("id, minutos_inactivo")
-        .eq("fecha", fechaHoy)
-        .eq("colaborador_id", colaboradorId)
-        .maybeSingle();
-
-      if (asisHoy) {
-        if (minutosSinActividad < 15) {
-          await supabase
-            .from("asistencias")
-            .update({ ultima_actividad: new Date().toISOString() })
-            .eq("id", asisHoy.id);
-        } else {
-          const nuevoMax = Math.max(asisHoy.minutos_inactivo || 0, minutosSinActividad);
-          await supabase
-            .from("asistencias")
-            .update({ minutos_inactivo: nuevoMax })
-            .eq("id", asisHoy.id);
-        }
-      }
-    }, 15 * 60 * 1000);
-
-    return () => {
-      window.removeEventListener("mousemove", marcarActividad);
-      window.removeEventListener("keydown", marcarActividad);
-      window.removeEventListener("click", marcarActividad);
-      clearInterval(intervaloHeartbeat);
-    };
-  }, [colaboradorId, fechaHoy]);
-
-  async function cargarDatosIniciales() {
+  async function cargarTablero() {
     const { data: cols } = await supabase
       .from("colaboradores")
       .select("*")
       .eq("activo", true)
       .order("nombre", { ascending: true });
-
-    if (cols && cols.length > 0) {
-      setColaboradores(cols);
-      setColaboradorId(cols[0].id);
-      buscarPingParaColaborador(cols[0].id);
-      verificarAsistenciaHoy(cols[0].id);
-    }
+    if (cols) setColaboradores(cols);
 
     const { data: ctrl } = await supabase
       .from("control_diario")
       .select("*")
-      .eq("fecha", fechaHoy)
+      .eq("fecha", fechaSeleccionada)
       .maybeSingle();
 
     if (ctrl) {
-      setControlDiario(ctrl);
+      setModalidadOficial(ctrl.modalidad_oficial);
+      setCodigoPizarra(ctrl.codigo_pizarra || "");
+      setIpOficina(ctrl.ip_oficina || "");
+      setCodigoAperturaTemp(ctrl.codigo_apertura_temp || null);
+      setAperturaExpiraEn(ctrl.apertura_expira_en || null);
+      setPingsAutoActivos(Boolean(ctrl.pings_auto_activos));
+    } else {
+      setCodigoPizarra("");
+      setIpOficina("");
+      setCodigoAperturaTemp(null);
+      setAperturaExpiraEn(null);
+      setPingsAutoActivos(false);
     }
-  }
 
-  async function verificarAsistenciaHoy(colabId: string) {
-    const { data } = await supabase
+    const { data: asis } = await supabase
       .from("asistencias")
-      .select("id, modalidad, hora_registro, hora_retorno_oficina")
-      .eq("fecha", fechaHoy)
-      .eq("colaborador_id", colabId)
-      .maybeSingle();
-    setAsistenciaHoy(data || null);
-  }
+      .select("*")
+      .eq("fecha", fechaSeleccionada);
+    if (asis) setAsistencias(asis);
 
-  async function buscarPingParaColaborador(colabId: string) {
-    const ahoraISO = new Date().toISOString();
-    const { data: pings } = await supabase
+    const { data: ents } = await supabase
+      .from("entregables")
+      .select("*")
+      .eq("fecha", fechaSeleccionada)
+      .order("hora_registro", { ascending: true });
+    if (ents) setEntregables(ents);
+
+    const { data: pingsData } = await supabase
       .from("pings_remotos")
       .select("*")
-      .eq("fecha", fechaHoy)
-      .lte("visible_desde", ahoraISO)
-      .gte("expira_en", ahoraISO)
-      .or(`colaborador_id.is.null,colaborador_id.eq.${colabId}`)
-      .order("creado_en", { ascending: false })
-      .limit(1);
-
-    if (pings && pings.length > 0) {
-      const { data: yaResp } = await supabase
-        .from("respuestas_ping")
-        .select("id")
-        .eq("ping_id", pings[0].id)
-        .eq("colaborador_id", colabId)
-        .maybeSingle();
-
-      setPingActivo(yaResp ? null : pings[0]);
-    } else {
-      setPingActivo(null);
+      .eq("fecha", fechaSeleccionada)
+      .order("creado_en", { ascending: false });
+    if (pingsData) {
+      setPings(pingsData);
+      const pingIds = pingsData.map((p) => p.id);
+      if (pingIds.length > 0) {
+        const { data: respData } = await supabase
+          .from("respuestas_ping")
+          .select("*")
+          .in("ping_id", pingIds);
+        if (respData) setRespuestasPing(respData);
+      } else {
+        setRespuestasPing([]);
+      }
     }
   }
 
-  function esDispositivoMovil() {
-    if (typeof navigator === "undefined") return false;
-    return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+  async function guardarControlDiario(e: React.FormEvent) {
+    e.preventDefault();
+    setMsgStatus("");
+
+    const codigoFinal =
+      modalidadOficial === "REMOTO"
+        ? "NO_APLICA"
+        : codigoPizarra.trim().toUpperCase() || "SIGMA-01";
+
+    const { error } = await supabase.from("control_diario").upsert(
+      {
+        fecha: fechaSeleccionada,
+        modalidad_oficial: modalidadOficial,
+        codigo_pizarra: codigoFinal,
+        ip_oficina: ipOficina || null,
+        ...(modalidadOficial === "PRESENCIAL"
+          ? { codigo_apertura_temp: null, apertura_expira_en: null }
+          : {}),
+      },
+      { onConflict: "fecha" }
+    );
+
+    if (error) {
+      setMsgStatus("Error: " + error.message);
+    } else {
+      setCodigoPizarra(codigoFinal);
+      if (modalidadOficial === "PRESENCIAL") {
+        setCodigoAperturaTemp(null);
+        setAperturaExpiraEn(null);
+      }
+      setMsgStatus(
+        modalidadOficial === "REMOTO"
+          ? "Día configurado como REMOTO (código físico deshabilitado para evitar uso por AnyDesk)."
+          : "Control diario guardado correctamente."
+      );
+    }
   }
 
-  function obtenerGPS() {
-    setMensaje(null);
-    if (!navigator.geolocation) {
-      setMensaje({ tipo: "error", texto: "Tu navegador no soporta geolocalización GPS." });
+  async function fijarIpOficinaActual() {
+    setMsgStatus("");
+    try {
+      const res = await fetch("/api/ip");
+      const data = await res.json();
+      const ipDetectada = data.ip;
+
+      if (!ipDetectada || ipDetectada === "DESCONOCIDA") {
+        setMsgStatus("No se pudo detectar tu IP pública actual.");
+        return;
+      }
+
+      const { error } = await supabase.from("control_diario").upsert(
+        {
+          fecha: fechaSeleccionada,
+          modalidad_oficial: modalidadOficial,
+          codigo_pizarra: modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra || "SIGMA-01",
+          ip_oficina: ipDetectada,
+        },
+        { onConflict: "fecha" }
+      );
+
+      if (error) {
+        setMsgStatus("Error al guardar IP: " + error.message);
+      } else {
+        setIpOficina(ipDetectada);
+        setMsgStatus(`IP de Oficina fijada hoy: ${ipDetectada}. Solo quienes estén en esta red podrán marcar PRESENCIAL.`);
+      }
+    } catch {
+      setMsgStatus("Error de conexión al consultar la IP.");
+    }
+  }
+
+  async function abrirVentanaIngresoTemporal() {
+    setMsgStatus("");
+    const randomNum = Math.floor(100 + Math.random() * 900);
+    const code = `IN-${randomNum}`;
+    const ahora = new Date();
+    const expira = new Date(ahora.getTime() + 10 * 60000);
+
+    const { error } = await supabase.from("control_diario").upsert(
+      {
+        fecha: fechaSeleccionada,
+        modalidad_oficial: modalidadOficial,
+        codigo_pizarra: modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra || "SIGMA-01",
+        ip_oficina: ipOficina || null,
+        codigo_apertura_temp: code,
+        apertura_expira_en: expira.toISOString(),
+      },
+      { onConflict: "fecha" }
+    );
+
+    if (error) {
+      setMsgStatus("Error al abrir ventana: " + error.message);
+    } else {
+      setCodigoAperturaTemp(code);
+      setAperturaExpiraEn(expira.toISOString());
+      setMsgStatus(`Ventana de ingreso abierta por 10 min. Código visible en pantalla: ${code}`);
+    }
+  }
+
+  async function programarPingsAleatoriosEscalonados() {
+    setMsgStatus("");
+    if (colaboradores.length === 0) return;
+
+    const ahora = new Date();
+    const inserts = colaboradores.map((c) => {
+      const offsetMinutos = Math.floor(1 + Math.random() * 20);
+      const visibleDesde = new Date(ahora.getTime() + offsetMinutos * 60000);
+      const expiraEn = new Date(visibleDesde.getTime() + 7 * 60000);
+      const code = `P-${Math.floor(100 + Math.random() * 900)}`;
+
+      return {
+        fecha: fechaSeleccionada,
+        colaborador_id: c.id,
+        codigo_ping: code,
+        creado_en: ahora.toISOString(),
+        visible_desde: visibleDesde.toISOString(),
+        expira_en: expiraEn.toISOString(),
+      };
+    });
+
+    const { error: pingErr } = await supabase.from("pings_remotos").insert(inserts);
+    if (pingErr) {
+      setMsgStatus("Error programando pings: " + pingErr.message);
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const coords = `${pos.coords.latitude.toFixed(6)},${pos.coords.longitude.toFixed(6)}`;
-        setGpsCoords(coords);
+
+    await supabase.from("control_diario").upsert(
+      {
+        fecha: fechaSeleccionada,
+        modalidad_oficial: modalidadOficial,
+        codigo_pizarra: modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra || "SIGMA-01",
+        ip_oficina: ipOficina || null,
+        pings_auto_activos: true,
       },
-      () => {
-        setMensaje({ tipo: "error", texto: "No se pudo obtener el GPS. Activa los permisos de ubicación." });
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { onConflict: "fecha" }
+    );
+
+    setPingsAutoActivos(true);
+    setMsgStatus(
+      `Ronda aleatoria programada: ${colaboradores.length} pings individuales con desfase escalonado (ventana de 7 min c/u).`
+    );
+    cargarTablero();
+  }
+
+  async function lanzarPingInmediatoGlobal() {
+    setMsgStatus("");
+    const randomNum = Math.floor(100 + Math.random() * 900);
+    const codigoPing = `PING-${randomNum}`;
+    const ahora = new Date();
+    const expira = new Date(ahora.getTime() + 10 * 60000);
+
+    const { error } = await supabase.from("pings_remotos").insert({
+      fecha: fechaSeleccionada,
+      colaborador_id: null,
+      codigo_ping: codigoPing,
+      creado_en: ahora.toISOString(),
+      visible_desde: ahora.toISOString(),
+      expira_en: expira.toISOString(),
+    });
+
+    if (error) {
+      setMsgStatus("Error al lanzar ping: " + error.message);
+    } else {
+      setMsgStatus(`Ping global lanzado ahora: ${codigoPing} (válido por 10 minutos).`);
+      cargarTablero();
+    }
+  }
+
+  function evaluarSemaforo(colab: Colaborador, asis?: Asistencia, entsColab: Entregable[] = []) {
+    if (!asis) {
+      return { badge: "Ausente", color: "bg-red-50 text-red-700 border-red-200" };
+    }
+
+    const ahoraLima = new Date().toLocaleTimeString("en-GB", {
+      timeZone: "America/Lima",
+      hour12: false,
+    });
+    const esHoy =
+      fechaSeleccionada === new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+
+    const b1 = entsColab.filter((e) => e.bloque === "BLOQUE_1_13H");
+    const b2 = entsColab.filter((e) => e.bloque === "BLOQUE_2_18H");
+    const esMedioTiempo = colab.tipo_jornada === "MEDIO_TIEMPO";
+
+    if (!esHoy || ahoraLima >= "18:30:00") {
+      if (b1.length === 0 || (!esMedioTiempo && b2.length === 0)) {
+        return {
+          badge: "Día Observado (Falta corte)",
+          color: "bg-rose-100 text-rose-800 border-rose-300",
+        };
+      }
+    }
+
+    if (entsColab.length === 0) {
+      return {
+        badge: "Asistió sin producción",
+        color: "bg-amber-50 text-amber-800 border-amber-200",
+      };
+    }
+
+    return {
+      badge: "Cumplió / Activo",
+      color: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    };
+  }
+
+  function exportarCSV() {
+    const headers = [
+      "Fecha",
+      "Colaborador",
+      "Area",
+      "Jornada",
+      "Modalidad",
+      "Hora Ingreso",
+      "Retorno Oficina",
+      "Puntualidad",
+      "Max Minutos Inactivo",
+      "Entregables Bloque 1",
+      "Entregables Bloque 2",
+      "Estado Semaforo",
+      "Detalle Entregables",
+    ];
+
+    const rows = colaboradores.map((c) => {
+      const asis = asistencias.find((a) => a.colaborador_id === c.id);
+      const ents = entregables.filter((e) => e.colaborador_id === c.id);
+      const b1 = ents.filter((e) => e.bloque === "BLOQUE_1_13H").length;
+      const b2 = ents.filter((e) => e.bloque === "BLOQUE_2_18H").length;
+      const sem = evaluarSemaforo(c, asis, ents).badge;
+      const detalle = ents
+        .map((e) => `[${e.hora_registro}] ${e.id_operacion}: ${e.descripcion} (${e.evidencia})`)
+        .join(" | ");
+
+      return [
+        fechaSeleccionada,
+        c.nombre,
+        c.area,
+        c.tipo_jornada,
+        asis?.modalidad || "AUSENTE",
+        asis?.hora_registro || "-",
+        asis?.hora_retorno_oficina || "-",
+        asis?.estado_puntualidad || "-",
+        asis?.minutos_inactivo ?? 0,
+        b1,
+        b2,
+        sem,
+        `"${detalle.replace(/"/g, '""')}"`,
+      ].join(",");
+    });
+
+    const csvContent = "data:text/csv;charset=utf-8,\uFEFF" + [headers.join(","), ...rows].join("\n");
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `SIGMA_Control_${fechaSeleccionada}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  if (!autenticado) {
+    return (
+      <div className="min-h-screen bg-neutral-900 flex items-center justify-center p-4">
+        <form onSubmit={verificarPin} className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl border-t-4 border-t-red-700 space-y-4">
+          <div className="flex justify-center">
+            <img src="/1631354461608.jpg" alt="SIGMA Comunicaciones" className="h-14 w-auto object-contain" />
+          </div>
+          <h1 className="text-center text-sm font-extrabold text-neutral-800 uppercase tracking-wider">Acceso Gerencia</h1>
+          <input
+            type="password"
+            placeholder="Ingresa PIN operativo"
+            value={pinInput}
+            onChange={(e) => setPinInput(e.target.value)}
+            className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-red-700"
+          />
+          {pinError && <p className="text-xs text-red-700 font-semibold">{pinError}</p>}
+          <button type="submit" className="w-full bg-red-700 hover:bg-red-800 text-white font-bold py-2.5 rounded-lg text-sm">
+            Ingresar al Dashboard
+          </button>
+          <Link href="/" className="block text-center text-xs text-neutral-500 hover:underline">
+            Volver al Portal Colaborador
+          </Link>
+        </form>
+      </div>
     );
   }
 
-  function manejarFotoCampo(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setFotoFile(file);
-    setFotoPreview(URL.createObjectURL(file));
-  }
-
-  function validarColaboradorYCorreo(): Colaborador | null {
-    const colab = colaboradores.find((c) => c.id === colaboradorId);
-    if (!colab) {
-      setMensaje({ tipo: "error", texto: "Selecciona un colaborador válido." });
-      return null;
-    }
-    if (colab.correo.trim().toLowerCase() !== correoInput.trim().toLowerCase()) {
-      setMensaje({ tipo: "error", texto: "El correo corporativo no coincide con el colaborador seleccionado." });
-      return null;
-    }
-    return colab;
-  }
-
-  const ventanaAperturaVigente =
-    controlDiario?.codigo_apertura_temp &&
-    controlDiario?.apertura_expira_en &&
-    new Date(controlDiario.apertura_expira_en).getTime() > ahoraTick;
-
-  const segundosRestantesApertura = ventanaAperturaVigente
-    ? Math.max(0, Math.floor((new Date(controlDiario!.apertura_expira_en!).getTime() - ahoraTick) / 1000))
-    : 0;
-
-  async function registrarAsistencia(e: React.FormEvent) {
-    e.preventDefault();
-    setMensaje(null);
-
-    const colab = validarColaboradorYCorreo();
-    if (!colab) return;
-
-    const esMovil = esDispositivoMovil();
-
-    if ((modalidad === "PRESENCIAL" || modalidad === "REMOTO") && esMovil) {
-      setMensaje({
-        tipo: "error",
-        texto: `Bloqueado: La modalidad ${modalidad} solo permite registro desde laptop o PC corporativa (celulares bloqueados).`,
-      });
-      return;
-    }
-
-    if (modalidad === "PRESENCIAL" && controlDiario?.modalidad_oficial === "REMOTO") {
-      setMensaje({
-        tipo: "error",
-        texto: "Hoy la modalidad oficial declarada por Gerencia es REMOTO. Selecciona modalidad Remoto o Campo.",
-      });
-      return;
-    }
-
-    if (modalidad === "PRESENCIAL" && controlDiario?.ip_oficina) {
-      try {
-        const resIp = await fetch("/api/ip");
-        const dataIp = await resIp.json();
-        if (dataIp.ip && dataIp.ip !== controlDiario.ip_oficina) {
-          setMensaje({
-            tipo: "error",
-            texto: "No estás conectado a la red Wi-Fi de la oficina de SIGMA. Si trabajas desde casa, marca modalidad REMOTO.",
-          });
-          return;
-        }
-      } catch {
-        // Continúa validación de código
-      }
-    }
-
-    let entroConVentanaTemp = false;
-
-    if (modalidad === "PRESENCIAL" || modalidad === "REMOTO") {
-      const codeEntered = codigoInput.trim().toUpperCase();
-      const matchPizarra =
-        controlDiario?.codigo_pizarra &&
-        controlDiario.codigo_pizarra !== "NO_APLICA" &&
-        codeEntered === controlDiario.codigo_pizarra.trim().toUpperCase();
-
-      const matchTemp =
-        ventanaAperturaVigente &&
-        controlDiario?.codigo_apertura_temp &&
-        codeEntered === controlDiario.codigo_apertura_temp.trim().toUpperCase();
-
-      if (!matchPizarra && !matchTemp) {
-        setMensaje({
-          tipo: "error",
-          texto: "Código incorrecto o la ventana temporal de ingreso ya expiró.",
-        });
-        return;
-      }
-      if (matchTemp) entroConVentanaTemp = true;
-    }
-
-    if (modalidad === "CAMPO") {
-      if (!gpsCoords) {
-        setMensaje({ tipo: "error", texto: "Debes capturar tu ubicación GPS en vivo antes de registrar." });
-        return;
-      }
-      if (!fotoFile) {
-        setMensaje({ tipo: "error", texto: "Debes tomar una foto en vivo con la cámara en el punto de visita." });
-        return;
-      }
-    }
-
-    setLoading(true);
-    try {
-      let fotoUrl = null;
-
-      if (modalidad === "CAMPO" && fotoFile) {
-        const ext = fotoFile.name.split(".").pop() || "jpg";
-        const fileName = `${fechaHoy}/${colab.id}-${Date.now()}.${ext}`;
-        const { error: uploadError } = await supabase.storage
-          .from("evidencias-campo")
-          .upload(fileName, fotoFile, { upsert: true });
-
-        if (uploadError) throw new Error("Error al subir la foto en vivo: " + uploadError.message);
-
-        const { data: pubUrl } = supabase.storage.from("evidencias-campo").getPublicUrl(fileName);
-        fotoUrl = pubUrl.publicUrl;
-      }
-
-      const ahoraLima = new Date().toLocaleTimeString("en-GB", {
-        timeZone: "America/Lima",
-        hour12: false,
-      });
-
-      const estadoPuntualidad =
-        entroConVentanaTemp || ahoraLima <= colab.hora_entrada_limite ? "PUNTUAL" : "TARDANZA";
-
-      const { error } = await supabase.from("asistencias").insert({
-        fecha: fechaHoy,
-        colaborador_id: colab.id,
-        modalidad,
-        hora_registro: ahoraLima,
-        estado_puntualidad: estadoPuntualidad,
-        codigo_usado: modalidad === "CAMPO" ? "GPS+CAMARA" : codigoInput.trim().toUpperCase(),
-        gps_lat_lng: gpsCoords || null,
-        foto_url: fotoUrl,
-        user_agent: navigator.userAgent,
-        ultima_actividad: new Date().toISOString(),
-        minutos_inactivo: 0,
-      });
-
-      if (error) {
-        if (error.code === "23505") {
-          throw new Error("Ya registraste tu asistencia el día de hoy.");
-        }
-        throw new Error(error.message);
-      }
-
-      setMensaje({
-        tipo: "ok",
-        texto: `Ingreso registrado (${estadoPuntualidad}) a las ${ahoraLima} en modalidad ${modalidad}.`,
-      });
-      setCodigoInput("");
-      verificarAsistenciaHoy(colab.id);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Error inesperado al registrar.";
-      setMensaje({ tipo: "error", texto: msg });
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function registrarRetornoOficina(e: React.FormEvent) {
-    e.preventDefault();
-    setMensaje(null);
-
-    const colab = validarColaboradorYCorreo();
-    if (!colab || !asistenciaHoy) return;
-
-    if (esDispositivoMovil()) {
-      setMensaje({
-        tipo: "error",
-        texto: "El retorno a oficina debe registrarse desde tu laptop o PC en la oficina.",
-      });
-      return;
-    }
-
-    if (controlDiario?.ip_oficina) {
-      try {
-        const resIp = await fetch("/api/ip");
-        const dataIp = await resIp.json();
-        if (dataIp.ip && dataIp.ip !== controlDiario.ip_oficina) {
-          setMensaje({
-            tipo: "error",
-            texto: "No estás conectado al Wi-Fi de la oficina de SIGMA para marcar retorno.",
-          });
-          return;
-        }
-      } catch {
-        // Continúa validación de código
-      }
-    }
-
-    const codeEntered = codigoRetornoInput.trim().toUpperCase();
-    const matchPizarra =
-      controlDiario?.codigo_pizarra &&
-      controlDiario.codigo_pizarra !== "NO_APLICA" &&
-      codeEntered === controlDiario.codigo_pizarra.trim().toUpperCase();
-
-    if (!matchPizarra) {
-      setMensaje({
-        tipo: "error",
-        texto: "Código de pizarra incorrecto. Verifica el código escrito en la oficina.",
-      });
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const ahoraLima = new Date().toLocaleTimeString("en-GB", {
-        timeZone: "America/Lima",
-        hour12: false,
-      });
-
-      const { error } = await supabase
-        .from("asistencias")
-        .update({
-          hora_retorno_oficina: ahoraLima,
-          ultima_actividad: new Date().toISOString(),
-        })
-        .eq("id", asistenciaHoy.id);
-
-      if (error) throw new Error(error.message);
-
-      setMensaje({
-        tipo: "ok",
-        texto: `Retorno a oficina registrado exitosamente a las ${ahoraLima}.`,
-      });
-      setCodigoRetornoInput("");
-      verificarAsistenciaHoy(colab.id);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Error al registrar retorno.";
-      setMensaje({ tipo: "error", texto: msg });
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function registrarEntregable(e: React.FormEvent) {
-    e.preventDefault();
-    setMensaje(null);
-
-    const colab = validarColaboradorYCorreo();
-    if (!colab) return;
-
-    if (!idOperacion.trim() || !descripcion.trim()) {
-      setMensaje({ tipo: "error", texto: "Completa el Cliente/Encargo y la descripción de tu avance." });
-      return;
-    }
-
-    if (!evidencia.trim() && !archivoEntregable) {
-      setMensaje({
-        tipo: "error",
-        texto: "Ingresa un link de Drive / referencia o adjunta el archivo Word/Excel trabajado.",
-      });
-      return;
-    }
-
-    setLoading(true);
-    try {
-      let archivoUrl = null;
-
-      if (archivoEntregable) {
-        const cleanName = archivoEntregable.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const path = `${fechaHoy}/${colab.id}-${Date.now()}-${cleanName}`;
-        const { error: upErr } = await supabase.storage
-          .from("archivos-entregables")
-          .upload(path, archivoEntregable, { upsert: true });
-
-        if (upErr) throw new Error("Error subiendo archivo: " + upErr.message);
-
-        const { data: pub } = supabase.storage.from("archivos-entregables").getPublicUrl(path);
-        archivoUrl = pub.publicUrl;
-      }
-
-      const ahoraLima = new Date().toLocaleTimeString("en-GB", {
-        timeZone: "America/Lima",
-        hour12: false,
-      });
-
-      const { error } = await supabase.from("entregables").insert({
-        fecha: fechaHoy,
-        colaborador_id: colab.id,
-        bloque,
-        tipo_reporte: tipoReporte,
-        id_operacion: idOperacion.trim(),
-        descripcion: descripcion.trim(),
-        evidencia: evidencia.trim() || (archivoEntregable ? archivoEntregable.name : "Archivo adjunto"),
-        archivo_url: archivoUrl,
-        hora_registro: ahoraLima,
-      });
-
-      if (error) throw new Error(error.message);
-
-      setMensaje({
-        tipo: "ok",
-        texto: `Reporte guardado en ${bloque === "BLOQUE_1_13H" ? "Bloque 1 (1:00 PM)" : "Bloque 2 (6:00 PM)"} a las ${ahoraLima}.`,
-      });
-      setIdOperacion("");
-      setDescripcion("");
-      setEvidencia("");
-      setArchivoEntregable(null);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Error al guardar entregable.";
-      setMensaje({ tipo: "error", texto: msg });
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function responderPing(e: React.FormEvent) {
-    e.preventDefault();
-    setMensaje(null);
-
-    const colab = validarColaboradorYCorreo();
-    if (!colab) return;
-
-    if (esDispositivoMovil()) {
-      setMensaje({ tipo: "error", texto: "El Ping Remoto solo puede responderse desde tu laptop o PC." });
-      return;
-    }
-
-    if (!pingActivo) {
-      setMensaje({ tipo: "error", texto: "No hay ningún Ping Remoto vigente para ti en este momento." });
-      return;
-    }
-
-    if (codigoPingInput.trim().toUpperCase() !== pingActivo.codigo_ping.toUpperCase()) {
-      setMensaje({ tipo: "error", texto: "El código del Ping Remoto no coincide." });
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const ahora = new Date();
-      const expira = new Date(pingActivo.expira_en);
-      const aTiempo = ahora <= expira;
-
-      const { error } = await supabase.from("respuestas_ping").insert({
-        ping_id: pingActivo.id,
-        colaborador_id: colab.id,
-        actividad_actual: actividadPing.trim(),
-        respondido_en: ahora.toISOString(),
-        a_tiempo: aTiempo,
-      });
-
-      if (error) throw new Error(error.message);
-
-      setMensaje({
-        tipo: "ok",
-        texto: aTiempo
-          ? "Ping Remoto respondido dentro del tiempo límite."
-          : "Ping Remoto registrado fuera de tiempo.",
-      });
-      setCodigoPingInput("");
-      setActividadPing("");
-      setPingActivo(null);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Error al responder ping.";
-      setMensaje({ tipo: "error", texto: msg });
-    } finally {
-      setLoading(false);
-    }
-  }
+  const mostrarVentanaTemporal = modalidadOficial !== "PRESENCIAL";
 
   return (
-    <div className="min-h-screen bg-neutral-100 py-8 px-4">
-      <div className="max-w-xl mx-auto bg-white rounded-2xl shadow-md border-t-4 border-t-red-700 border border-neutral-200 p-6">
-        <div className="flex items-center justify-between border-b border-neutral-100 pb-4 mb-5">
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-neutral-100 p-4 md:p-8">
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Cabecera */}
+        <div className="bg-white rounded-2xl p-5 shadow-sm border-t-4 border-t-red-700 border border-neutral-200 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
             <img
               src="/1631354461608.jpg"
               alt="SIGMA Comunicaciones"
-              className="h-12 w-auto object-contain rounded"
+              className="h-12 w-auto object-contain"
             />
             <div>
-              <p className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider">Control Operativo</p>
-              <p className="text-xs text-neutral-600 mt-0.5">
-                {fechaHoy} •{" "}
-                <span className="font-bold text-red-700">{controlDiario?.modalidad_oficial || "PRESENCIAL"}</span>
-              </p>
+              <h1 className="text-lg font-extrabold text-neutral-900">Dashboard Operativo</h1>
+              <p className="text-xs text-neutral-500">Control de asistencia, bloques 1:00 PM / 6:00 PM y auditoría en vivo</p>
             </div>
           </div>
-          <Link
-            href="/gerencia"
-            className="bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition"
-          >
-            Gerencia
-          </Link>
-        </div>
-
-        {/* Banner de Ventana Temporal de Apertura */}
-        {ventanaAperturaVigente && !esDispositivoMovil() && (
-          <div className="mb-5 bg-emerald-50 border border-emerald-300 rounded-xl p-3.5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-extrabold text-emerald-900">Ventana de Ingreso Puntual Abierta</p>
-              <p className="text-[11px] text-emerald-700 mt-0.5">
-                Código vigente:{" "}
-                <span className="font-mono font-extrabold bg-white px-2 py-0.5 rounded border border-emerald-300">
-                  {controlDiario?.codigo_apertura_temp}
-                </span>
-              </p>
-            </div>
-            <div className="text-right">
-              <span className="font-mono text-sm font-extrabold text-emerald-800">
-                {Math.floor(segundosRestantesApertura / 60)}:
-                {String(segundosRestantesApertura % 60).padStart(2, "0")}
-              </span>
-              <p className="text-[10px] text-emerald-600">restantes</p>
-            </div>
-          </div>
-        )}
-
-        {/* Banner de Ping Sorpresa Activo */}
-        {pingActivo && (
-          <div className="mb-5 bg-orange-50 border border-orange-300 rounded-xl p-3.5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-extrabold text-orange-900">Ping Remoto Sorpresa Activo</p>
-              <p className="text-[11px] text-orange-800 mt-0.5">
-                Ingresa el código <span className="font-mono font-bold">{pingActivo.codigo_ping}</span> en la pestaña{" "}
-                <strong>3. Ping Remoto</strong>.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setTab("ping")}
-              className="bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
-            >
-              Responder
-            </button>
-          </div>
-        )}
-
-        {/* Navegación de 3 pestañas */}
-        <div className="grid grid-cols-3 gap-2 mb-6">
-          <button
-            type="button"
-            onClick={() => { setTab("asistencia"); setMensaje(null); }}
-            className={`py-2.5 text-xs font-bold rounded-lg transition ${
-              tab === "asistencia" ? "bg-red-700 text-white shadow-sm" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
-            }`}
-          >
-            1. Asistencia
-          </button>
-          <button
-            type="button"
-            onClick={() => { setTab("entregables"); setMensaje(null); }}
-            className={`py-2.5 text-xs font-bold rounded-lg transition ${
-              tab === "entregables" ? "bg-red-700 text-white shadow-sm" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
-            }`}
-          >
-            2. Entregables
-          </button>
-          <button
-            type="button"
-            onClick={() => { setTab("ping"); setMensaje(null); }}
-            className={`py-2.5 text-xs font-bold rounded-lg transition relative ${
-              tab === "ping" ? "bg-red-700 text-white shadow-sm" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
-            }`}
-          >
-            3. Ping Remoto
-            {pingActivo && (
-              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-orange-500 rounded-full animate-ping" />
-            )}
-          </button>
-        </div>
-
-        {mensaje && (
-          <div
-            className={`mb-5 p-3.5 rounded-xl text-xs font-semibold border ${
-              mensaje.tipo === "ok"
-                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                : "bg-red-50 text-red-800 border-red-200"
-            }`}
-          >
-            {mensaje.texto}
-          </div>
-        )}
-
-        {/* Identificación común */}
-        <div className="space-y-4 mb-5">
-          <div>
-            <label className="block text-xs font-bold text-neutral-700 mb-1">Colaborador</label>
-            <select
-              value={colaboradorId}
-              onChange={(e) => setColaboradorId(e.target.value)}
-              className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm text-neutral-900 bg-white focus:outline-none focus:border-red-700"
-            >
-              {colaboradores.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nombre} ({c.area})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-neutral-700 mb-1">Correo Corporativo</label>
+          <div className="flex items-center gap-2">
             <input
-              type="email"
-              required
-              placeholder="usuario@sigmacomunicaciones.com.pe"
-              value={correoInput}
-              onChange={(e) => setCorreoInput(e.target.value)}
-              className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm text-neutral-900 focus:outline-none focus:border-red-700"
+              type="date"
+              value={fechaSeleccionada}
+              onChange={(e) => setFechaSeleccionada(e.target.value)}
+              className="border border-neutral-300 rounded-lg px-3 py-2 text-xs font-semibold"
             />
+            <button
+              onClick={exportarCSV}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg"
+            >
+              Exportar Excel
+            </button>
+            <button
+              onClick={cargarTablero}
+              className="bg-neutral-200 hover:bg-neutral-300 text-neutral-800 text-xs font-bold px-3 py-2 rounded-lg"
+            >
+              Actualizar
+            </button>
+            <Link href="/" className="bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold px-3.5 py-2 rounded-lg">
+              Portal Colaborador
+            </Link>
           </div>
         </div>
 
-        {/* PESTAÑA 1: ASISTENCIA */}
-        {tab === "asistencia" && (
-          <div className="space-y-5">
-            {asistenciaHoy?.modalidad === "CAMPO" && !asistenciaHoy.hora_retorno_oficina && (
-              <form
-                onSubmit={registrarRetornoOficina}
-                className="bg-neutral-900 text-white rounded-xl p-4 space-y-3"
-              >
-                <div>
-                  <p className="text-xs font-extrabold">¿Regresaste de Campo a la Oficina de SIGMA?</p>
-                  <p className="text-[11px] text-neutral-300 mt-0.5">
-                    Marcaste ingreso en Campo a las <strong>{asistenciaHoy.hora_registro}</strong>. Ingresa el código de pizarra desde tu laptop en oficina para registrar tu retorno.
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Código Pizarra (Ej. SIGMA-01)"
-                    value={codigoRetornoInput}
-                    onChange={(e) => setCodigoRetornoInput(e.target.value)}
-                    className="flex-1 border border-neutral-700 rounded-lg px-3 py-2 text-xs uppercase font-mono bg-white text-neutral-900"
-                  />
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="bg-red-700 hover:bg-red-800 text-white font-bold px-3.5 py-2 rounded-lg text-xs"
-                  >
-                    Registrar Retorno
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {asistenciaHoy?.hora_retorno_oficina && (
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-800 font-semibold">
-                Ingreso en Campo ({asistenciaHoy.hora_registro}) • Retorno a Oficina registrado a las{" "}
-                <strong>{asistenciaHoy.hora_retorno_oficina}</strong>.
-              </div>
-            )}
-
-            <form onSubmit={registrarAsistencia} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1">Modalidad de Trabajo</label>
-                <select
-                  value={modalidad}
-                  onChange={(e) => setModalidad(e.target.value as "PRESENCIAL" | "CAMPO" | "REMOTO")}
-                  className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm text-neutral-900 bg-white focus:outline-none focus:border-red-700"
-                >
-                  <option value="PRESENCIAL">Presencial (Oficina - Código Pizarra)</option>
-                  <option value="CAMPO">Campo / Visita a Cliente (GPS + Foto en Vivo)</option>
-                  <option value="REMOTO">Remoto (Solo Laptop + Código Meet / Ventana)</option>
-                </select>
-              </div>
-
-              {modalidad !== "CAMPO" ? (
-                <div>
-                  <label className="block text-xs font-bold text-neutral-700 mb-1">
-                    {modalidad === "PRESENCIAL" ? "Código de Pizarra o Ventana" : "Código de Ventana o Meet"}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="EJ. SIGMA-01"
-                    value={codigoInput}
-                    onChange={(e) => setCodigoInput(e.target.value)}
-                    className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm uppercase font-mono focus:outline-none focus:border-red-700"
-                  />
-                </div>
-              ) : (
-                <div className="space-y-3 bg-neutral-50 p-4 rounded-xl border border-neutral-200">
-                  <div>
-                    <button
-                      type="button"
-                      onClick={obtenerGPS}
-                      className="w-full bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold py-2.5 rounded-lg"
-                    >
-                      {gpsCoords ? `GPS Capturado: ${gpsCoords}` : "1. Capturar Ubicación GPS en Vivo"}
-                    </button>
-                  </div>
-
-                  <div>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      onChange={manejarFotoCampo}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="w-full bg-red-700 hover:bg-red-800 text-white text-xs font-bold py-2.5 rounded-lg"
-                    >
-                      {fotoFile ? "Foto Capturada (Cambiar)" : "2. Tomar Foto en Vivo (Cámara)"}
-                    </button>
-                    {fotoPreview && (
-                      <img src={fotoPreview} alt="Vista previa campo" className="mt-2 h-32 w-full object-cover rounded-lg border" />
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-neutral-900 hover:bg-neutral-800 text-white font-bold py-3 rounded-xl text-sm transition disabled:opacity-50"
-              >
-                {loading ? "Registrando..." : "Registrar Ingreso"}
-              </button>
-            </form>
+        {msgStatus && (
+          <div className="bg-neutral-900 text-white text-xs font-bold px-4 py-3 rounded-xl">
+            {msgStatus}
           </div>
         )}
 
-        {/* PESTAÑA 2: ENTREGABLES */}
-        {tab === "entregables" && (
-          <form onSubmit={registrarEntregable} className="space-y-4">
+        {/* Controles superiores */}
+        <div className="grid md:grid-cols-2 gap-6">
+          <form onSubmit={guardarControlDiario} className="bg-white rounded-2xl p-5 shadow-sm border border-neutral-200 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-extrabold text-neutral-900">Configuración del Día (Apertura 8:30 AM)</h2>
+              <button
+                type="button"
+                onClick={fijarIpOficinaActual}
+                className="text-[11px] bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-bold px-2.5 py-1 rounded-lg border border-neutral-300"
+              >
+                {ipOficina ? `IP Oficina: ${ipOficina}` : "Fijar IP de Oficina"}
+              </button>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1">Bloque Horario</label>
+                <label className="block text-xs font-bold text-neutral-600 mb-1">Modalidad Oficial</label>
                 <select
-                  value={bloque}
-                  onChange={(e) => setBloque(e.target.value as "BLOQUE_1_13H" | "BLOQUE_2_18H")}
-                  className="w-full border border-neutral-300 rounded-lg px-2.5 py-2 text-xs text-neutral-900 bg-white"
+                  value={modalidadOficial}
+                  onChange={(e) => setModalidadOficial(e.target.value)}
+                  className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs font-semibold"
                 >
-                  <option value="BLOQUE_1_13H">Bloque 1 (Corte 1:00 PM)</option>
-                  <option value="BLOQUE_2_18H">Bloque 2 (Cierre 6:00 PM)</option>
+                  <option value="PRESENCIAL">PRESENCIAL (Oficina)</option>
+                  <option value="REMOTO">REMOTO (Meet / Casa)</option>
+                  <option value="HIBRIDO">HÍBRIDO / CAMPO</option>
                 </select>
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1">Tipo de Reporte</label>
-                <select
-                  value={tipoReporte}
-                  onChange={(e) =>
-                    setTipoReporte(e.target.value as "AVANCE_EN_CURSO" | "EXCEL_DIARIO" | "ENTREGABLE_FINAL")
-                  }
-                  className="w-full border border-neutral-300 rounded-lg px-2.5 py-2 text-xs text-neutral-900 bg-white"
-                >
-                  <option value="AVANCE_EN_CURSO">Avance en Curso (Multi-día)</option>
-                  <option value="EXCEL_DIARIO">Archivo / Excel Diario (NOC)</option>
-                  <option value="ENTREGABLE_FINAL">Entregable / TDR Finalizado</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-neutral-700 mb-1">
-                Cliente / Proyecto / Solicitante
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="Ej. Evento 16 / Encargo Leslie / Mun. Barranco"
-                value={idOperacion}
-                onChange={(e) => setIdOperacion(e.target.value)}
-                className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-sm text-neutral-900"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-neutral-700 mb-1">
-                ¿Qué avanzaste o cerraste hoy?
-              </label>
-              <textarea
-                rows={3}
-                required
-                placeholder="Ej. Edición TDR radio modelo AT700 por 12 meses / Preparación de equipos portafolio..."
-                value={descripcion}
-                onChange={(e) => setDescripcion(e.target.value)}
-                className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-sm text-neutral-900"
-              />
-            </div>
-
-            <div className="bg-neutral-50 p-3.5 rounded-xl border border-neutral-200 space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1">
-                  Link de Drive, N° Cotización, Guía o Serie/IMEI
-                </label>
+                <label className="block text-xs font-bold text-neutral-600 mb-1">Código Pizarra</label>
                 <input
                   type="text"
-                  placeholder="https://drive.google.com/... o Cotiz. 045 / IMEI"
-                  value={evidencia}
-                  onChange={(e) => setEvidencia(e.target.value)}
-                  className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs text-neutral-900 bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1">
-                  O adjuntar archivo directo (.doc, .docx, .xlsx, .pdf)
-                </label>
-                <input
-                  type="file"
-                  accept=".doc,.docx,.xls,.xlsx,.pdf,.png,.jpg,.jpeg"
-                  onChange={(e) => setArchivoEntregable(e.target.files?.[0] || null)}
-                  className="w-full text-xs text-neutral-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-red-50 file:text-red-700 hover:file:bg-red-100"
+                  disabled={modalidadOficial === "REMOTO"}
+                  placeholder={modalidadOficial === "REMOTO" ? "NO_APLICA" : "EJ. SIGMA-01"}
+                  value={modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra}
+                  onChange={(e) => setCodigoPizarra(e.target.value)}
+                  className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs font-mono uppercase disabled:bg-neutral-100"
                 />
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-red-700 hover:bg-red-800 text-white font-bold py-3 rounded-xl text-sm transition disabled:opacity-50"
-            >
-              {loading ? "Guardando reporte..." : "Registrar Micro-Entregable"}
-            </button>
-          </form>
-        )}
+            <div className={mostrarVentanaTemporal ? "grid grid-cols-2 gap-2" : ""}>
+              <button
+                type="submit"
+                className={`${
+                  mostrarVentanaTemporal ? "" : "w-full"
+                } bg-red-700 hover:bg-red-800 text-white font-bold py-2.5 rounded-xl text-xs`}
+              >
+                Guardar Modalidad
+              </button>
+              {mostrarVentanaTemporal && (
+                <button
+                  type="button"
+                  onClick={abrirVentanaIngresoTemporal}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs"
+                >
+                  Abrir Ventana Ingreso (10m)
+                </button>
+              )}
+            </div>
 
-        {/* PESTAÑA 3: PING REMOTO */}
-        {tab === "ping" && (
-          <form onSubmit={responderPing} className="space-y-4">
-            {pingActivo ? (
-              <div className="bg-orange-50 border border-orange-200 rounded-xl p-3.5 text-xs text-orange-900">
-                <p className="font-bold">Ping Remoto Activo Detectado: {pingActivo.codigo_ping}</p>
-                <p className="mt-1">
-                  Expira a las:{" "}
-                  <span className="font-mono font-bold">
-                    {new Date(pingActivo.expira_en).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}
-                  </span>
-                </p>
-              </div>
-            ) : (
-              <div className="bg-neutral-50 border border-neutral-200 rounded-xl p-3.5 text-xs text-neutral-600">
-                No hay ningún Ping Remoto pendiente para tu usuario en este instante.
-              </div>
+            {mostrarVentanaTemporal && codigoAperturaTemp && aperturaExpiraEn && (
+              <p className="text-[11px] text-emerald-700 font-semibold">
+                Último código temporal: <span className="font-mono">{codigoAperturaTemp}</span> (expira{" "}
+                {new Date(aperturaExpiraEn).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })})
+              </p>
             )}
+          </form>
 
+          <div className="bg-white rounded-2xl p-5 shadow-sm border border-neutral-200 flex flex-col justify-between space-y-4">
             <div>
-              <label className="block text-xs font-bold text-neutral-700 mb-1">Código del Ping</label>
-              <input
-                type
+              <h2 className="text-sm font-extrabold text-neutral-900">Control Trabajo Remoto (Pings y Actividad)</h2>
+              <p className="text-xs text-neutral-500 mt-1">
+                Pings emitidos hoy: <span className="font-bold text-neutral-900">{pings.length}</span> • Respondidos:{" "}
+                <span className="font-bold text-emerald-700">{respuestasPing.length}</span>
+                {pingsAutoActivos && " • Ronda escalonada activa"}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={programarPingsAleatoriosEscalonados}
+                className="bg-neutral-900 hover:bg-neutral-800 text-white font-bold py-2.5 rounded-xl text-xs"
+              >
+                Programar Ronda Escalonada
+              </button>
+              <button
+                type="button"
+                onClick={lanzarPingInmediatoGlobal}
+                className="bg-orange-600 hover:bg-orange-700 text-white font-bold py-2.5 rounded-xl text-xs"
+              >
+                Ping Global Ahora (10m)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Tabla Principal */}
+        <div className="bg-white rounded-2xl shadow-sm border border-neutral-200 overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-neutral-50 border-b border-neutral-200 text-[11px] font-extrabold text-neutral-600 uppercase">
+                <th className="p-3.5">Colaborador</th>
+                <th className="p-3.5">Área / Jornada</th>
+                <th className="p-3.5">Ingreso</th>
+                <th className="p-3.5">Modalidad</th>
+                <th className="p-3.5">Evidencia / Actividad</th>
+                <th className="p-3.5">Bloque 1 (1PM)</th>
+                <th className="p-3.5">Bloque 2 (6PM)</th>
+                <th className="p-3.5">Semáforo</th>
+                <th className="p-3.5">Detalle</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-100 text-xs">
+              {colaboradores.map((c) => {
+                const asis = asistencias.find((a) => a.colaborador_id === c.id);
+                const ents = entregables.filter((e) => e.colaborador_id === c.id);
+                const b1 = ents.filter((e) => e.bloque === "BLOQUE_1_13H");
+                const b2 = ents.filter((e) => e.bloque === "BLOQUE_2_18H");
+                const semaforo = evaluarSemaforo(c, asis, ents);
+                const expandido = colaboradorExpandido === c.id;
+
+                const b1Tarde = b1.some((e) => e.hora_registro > "13:15:00");
+                const b2Tarde = b2.some((e) => e.hora_registro > "18:15:00");
+                const inactivoAlerta = (asis?.minutos_inactivo || 0) >= 45;
+
+                return (
+                  <React.Fragment key={c.id}>
+                    <tr className="hover:bg-neutral-50">
+                      <td className="p-3.5 font-bold text-neutral-900">{c.nombre}</td>
+                      <td className="p-3.5 text-neutral-600">
+                        {c.area} • <span className="text-[11px]">{c.tipo_jornada}</span>
+                      </td>
+                      <td className="p-3.5">
+                        {asis ? (
+                          <div>
+                            <span className="font-mono font-semibold text-neutral-900">{asis.hora_registro}</span>
+                            <span
+                              className={`ml-2 px-2 py-0.5 rounded text-[10px] font-bold ${
+                                asis.estado_puntualidad === "PUNTUAL"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-red-100 text-red-800"
+                              }`}
+                            >
+                              {asis.estado_puntualidad}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-neutral-400">Sin registro</span>
+                        )}
+                      </td>
+                      <td className="p-3.5 font-semibold text-neutral-700">
+                        {asis ? (
+                          asis.modalidad === "CAMPO" && asis.hora_retorno_oficina ? (
+                            <div>
+                              <span>CAMPO → OFICINA</span>
+                              <span className="block text-[10px] text-red-700 font-mono">
+                                Retorno: {asis.hora_retorno_oficina}
+                              </span>
+                            </div>
+                          ) : (
+                            asis.modalidad
+                          )
+                        ) : (
+                          "-"
+                        )}
+                      </td>
+                      <td className="p-3.5">
+                        {asis?.modalidad === "CAMPO" ? (
+                          <div className="flex gap-2">
+                            {asis.gps_lat_lng && (
+                              <a
+                                href={`https://www.google.com/maps?q=${asis.gps_lat_lng}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-red-700 underline font-semibold"
+                              >
+                                Maps
+                              </a>
+                            )}
+                            {asis.foto_url && (
+                              <a
+                                href={asis.foto_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-emerald-600 underline font-semibold"
+                              >
+                                Foto
+                              </a>
+                            )}
+                          </div>
+                        ) : asis ? (
+                          inactivoAlerta ? (
+                            <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
+                              Inactivo {asis.minutos_inactivo}m
+                            </span>
+                          ) : (
+                            <span className="text-emerald-700 font-semibold text-[11px]">Laptop activa</span>
+                          )
+                        ) : (
+                          <span className="text-neutral-400">N/A</span>
+                        )}
+                      </td>
+                      <td className="p-3.5">
+                        <span className="font-bold text-neutral-900">{b1.length}</span>
+                        {b1Tarde && (
+                          <span className="ml-1.5 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-semibold">
+                            Fuera de corte
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-3.5">
+                        {c.tipo_jornada === "MEDIO_TIEMPO" ? (
+                          <span className="text-neutral-400">N/A</span>
+                        ) : (
+                          <>
+                            <span className="font-bold text-neutral-900">{b2.length}</span>
+                            {b2Tarde && (
+                              <span className="ml-1.5 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-semibold">
+                                Fuera de corte
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </td>
+                      <td className="p-3.5">
+                        <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${semaforo.color}`}>
+                          {semaforo.badge}
+                        </span>
+                      </td>
+                      <td className="p-3.5">
+                        <button
+                          type="button"
+                          onClick={() => setColaboradorExpandido(expandido ? null : c.id)}
+                          className="text-red-700 hover:underline font-bold text-xs"
+                        >
+                          {expandido ? "Ocultar" : `Ver (${ents.length})`}
+                        </button>
+                      </td>
+                    </tr>
+
+                    {expandido && (
+                      <tr className="bg-neutral-50">
+                        <td colSpan={9} className="p-4">
+                          <div className="space-y-2">
+                            <p className="text-xs font-extrabold text-neutral-700">
+                              Detalle de Entregables y Pings de {c.nombre}:
+                            </p>
+                            {ents.length === 0 ? (
+                              <p className="text-xs text-neutral-500">No ha registrado entregables hoy.</p>
+                            ) : (
+                              <div className="grid gap-2">
+                                {ents.map((ent) => (
+                                  <div
+                                    key={ent.id}
+                                    className="bg-white p-3 rounded-xl border border-neutral-200 flex flex-wrap items-center justify-between gap-2"
+                                  >
+                                    <div>
+                                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-red-50 text-red-700 mr-2">
+                                        {ent.bloque === "BLOQUE_1_13H" ? "1:00 PM" : "6:00 PM"} •{" "}
+                                        {ent.tipo_reporte || "AVANCE"}
+                                      </span>
+                                      <span className="font-bold text-neutral-900">{ent.id_operacion}</span>
+                                      <span className="text-neutral-400 ml-2 text-[11px]">({ent.hora_registro})</span>
+                                      <p className="text-neutral-700 mt-1">{ent.descripcion}</p>
+                                      <p className="text-[11px] text-neutral-500 mt-0.5">Respaldo: {ent.evidencia}</p>
+                                    </div>
+                                    {ent.archivo_url && (
+                                      <a
+                                        href={ent.archivo_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="bg-neutral-900 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
+                                      >
+                                        Descargar Archivo
+                                      </a>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {respuestasPing
+                              .filter((r) => r.colaborador_id === c.id)
+                              .map((r) => (
+                                <div
+                                  key={r.id}
+                                  className="bg-orange-50 border border-orange-200 p-2.5 rounded-lg text-xs text-orange-900"
+                                >
+                                  <span className="font-bold">Respuesta Ping ({r.a_tiempo ? "A tiempo" : "Tarde"}):</span>{" "}
+                                  {r.actividad_actual}
+                                </div>
+                              ))}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
