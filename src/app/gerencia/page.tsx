@@ -766,45 +766,42 @@ export default function PanelGerencia() {
                               </a>
                             )}
                           </div>
-                        ) : asis ? (
-                          (() => {
-                            const ultimaMs = asis.ultima_actividad
-                              ? new Date(asis.ultima_actividad).getTime()
-                              : 0;
-                            const minSinSenal = ultimaMs
-                              ? Math.max(0, Math.floor((Date.now() - ultimaMs) / 60000))
-                              : 999;
-                            const horaUltima = asis.ultima_actividad
-                              ? new Date(asis.ultima_actividad).toLocaleTimeString("es-PE", {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                  hour12: false,
-                                })
-                              : null;
+                    ) : asis?.modalidad === "PRESENCIAL" ? (
+                       <span className="text-emerald-700 font-semibold text-[11px]">
+                         En Oficina
+                       </span>
+                     ) : asis?.modalidad === "REMOTO" ? (
+                       (() => {
+                         const respColab = respuestasPing.filter(
+                           (r) => r.colaborador_id === c.id
+                         );
+                         if (respColab.length > 0) {
+                           const ultima = respColab[respColab.length - 1];
+                           return (
+                             <span
+                               className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                                 ultima.a_tiempo
+                                   ? "bg-emerald-100 text-emerald-800"
+                                   : "bg-amber-100 text-amber-800"
+                               }`}
+                             >
+                               Ping {ultima.a_tiempo ? "OK" : "Tarde"} ({respColab.length})
+                             </span>
+                           );
+                         }
+                         return (
+                           <span className="text-neutral-600 font-semibold text-[11px]">
+                             Remoto (Sin pings resp.)
+                           </span>
+                         );
+                       })()
 
-                            if (inactivoAlerta) {
-                              return (
-                                <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
-                                  Inactivo {asis.minutos_inactivo}m
-                                </span>
-                              );
-                            }
-                            if (minSinSenal >= 30) {
-                              return (
-                                <span
-                                  className="text-[10px] font-bold bg-red-100 text-red-700 px-2 py-0.5 rounded"
-                                  title={horaUltima ? `Última señal: ${horaUltima}` : "Sin señal registrada"}
-                                >
-                                  Sin señal ({horaUltima ? `${minSinSenal}m` : "sin registro"})
-                                </span>
-                              );
-                            }
-                            return (
-                              <span className="text-emerald-700 font-semibold text-[11px]">
-                                Activo ({horaUltima || asis.hora_registro.slice(0, 5)})
-                              </span>
-                            );
-                          })()
+
+
+
+
+
+                    
                         ) : (
                           <span className="text-neutral-400">N/A</span>
                         )}
