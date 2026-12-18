@@ -169,7 +169,8 @@ export default function PanelGerencia() {
         const { data: respData } = await supabase
           .from("respuestas_ping")
           .select("*")
-          .in("ping_id", pingIds);
+          .in("ping_id", pingIds)
+          .order("respondido_en", { ascending: false });
         if (respData) setRespuestasPing(respData);
       } else {
         setRespuestasPing([]);
@@ -492,6 +493,46 @@ export default function PanelGerencia() {
 
   const mostrarVentanaTemporal = modalidadOficial !== "PRESENCIAL";
 
+  // --- Cálculos para el Dashboard Visual ---
+  const totalColabs = colaboradores.length;
+  const totalPresentes = asistencias.length;
+  const totalPuntuales = asistencias.filter((a) => a.estado_puntualidad === "PUNTUAL").length;
+  const totalTardanzas = asistencias.filter((a) => a.estado_puntualidad !== "PUNTUAL").length;
+  const totalAusentes = Math.max(0, totalColabs - totalPresentes);
+
+  const countPresencial = asistencias.filter((a) => a.modalidad === "PRESENCIAL").length;
+  const countCampo = asistencias.filter((a) => a.modalidad === "CAMPO").length;
+  const countRemoto = asistencias.filter((a) => a.modalidad === "REMOTO").length;
+
+  const colabsConB1 = new Set(
+    entregables.filter((e) => e.bloque === "BLOQUE_1_13H").map((e) => e.colaborador_id)
+  ).size;
+  const colabsConB2 = new Set(
+    entregables.filter((e) => e.bloque === "BLOQUE_2_18H").map((e) => e.colaborador_id)
+  ).size;
+
+  const pingsATiempo = respuestasPing.filter((r) => r.a_tiempo).length;
+  const pingsTarde = respuestasPing.filter((r) => !r.a_tiempo).length;
+
+  const areasUnicas = Array.from(new Set(colaboradores.map((c) => c.area))).sort();
+  const resumenPorArea = areasUnicas.map((area) => {
+    const delArea = colaboradores.filter((c) => c.area === area);
+    const conEntregable = delArea.filter((c) =>
+      entregables.some((e) => e.colaborador_id === c.id)
+    ).length;
+    const porcentaje =
+      delArea.length > 0 ? Math.round((conEntregable / delArea.length) * 100) : 0;
+    return {
+      area,
+      total: delArea.length,
+      conEntregable,
+      porcentaje,
+    };
+  });
+
+  const pctAsistencia = totalColabs > 0 ? Math.round((totalPresentes / totalColabs) * 100) : 0;
+  const pctPuntualidad = totalPresentes > 0 ? Math.round((totalPuntuales / totalPresentes) * 100) : 0;
+
   return (
     <div className="min-h-screen bg-neutral-100 p-4 md:p-8">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -544,6 +585,189 @@ export default function PanelGerencia() {
           </div>
         )}
 
+        {/* Tarjetas KPI del Día */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-neutral-200">
+            <p className="text-[11px] font-bold uppercase text-neutral-500">Asistencia Hoy</p>
+            <div className="flex items-baseline justify-between mt-1">
+              <span className="text-2xl font-extrabold text-neutral-900">
+                {totalPresentes}/{totalColabs}
+              </span>
+              <span className="text-xs font-bold text-emerald-700">{pctAsistencia}%</span>
+            </div>
+            <div className="w-full bg-neutral-100 h-2 rounded-full mt-2 overflow-hidden">
+              <div
+                className="bg-emerald-600 h-2 rounded-full transition-all"
+                style={{ width: `${pctAsistencia}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-neutral-500 mt-1.5">Ausentes: {totalAusentes}</p>
+          </div>
+
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-neutral-200">
+            <p className="text-[11px] font-bold uppercase text-neutral-500">Puntualidad</p>
+            <div className="flex items-baseline justify-between mt-1">
+              <span className="text-2xl font-extrabold text-neutral-900">
+                {totalPuntuales}
+              </span>
+              <span className="text-xs font-bold text-emerald-700">{pctPuntualidad}%</span>
+            </div>
+            <div className="w-full bg-neutral-100 h-2 rounded-full mt-2 overflow-hidden">
+              <div
+                className="bg-emerald-500 h-2 rounded-full transition-all"
+                style={{ width: `${pctPuntualidad}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-neutral-500 mt-1.5">
+              Tardanzas: <span className="font-bold text-red-700">{totalTardanzas}</span>
+            </p>
+          </div>
+
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-neutral-200">
+            <p className="text-[11px] font-bold uppercase text-neutral-500">Entregables</p>
+            <div className="flex items-baseline justify-between mt-1">
+              <span className="text-2xl font-extrabold text-neutral-900">{entregables.length}</span>
+              <span className="text-[11px] font-bold text-red-700">reportes</span>
+            </div>
+            <div className="flex justify-between text-[11px] text-neutral-600 mt-2.5 pt-2 border-t border-neutral-100">
+              <span>
+                B1 (1PM): <strong className="text-neutral-900">{colabsConB1}</strong> colabs
+              </span>
+              <span>
+                B2 (6PM): <strong className="text-neutral-900">{colabsConB2}</strong> colabs
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-neutral-200">
+            <p className="text-[11px] font-bold uppercase text-neutral-500">Pings Remotos</p>
+            <div className="flex items-baseline justify-between mt-1">
+              <span className="text-2xl font-extrabold text-orange-600">
+                {respuestasPing.length}
+              </span>
+              <span className="text-[11px] font-bold text-neutral-500">
+                de {pings.length} emitidos
+              </span>
+            </div>
+            <div className="flex justify-between text-[11px] text-neutral-600 mt-2.5 pt-2 border-t border-neutral-100">
+              <span className="text-emerald-700 font-semibold">OK: {pingsATiempo}</span>
+              <span className="text-amber-700 font-semibold">Tarde: {pingsTarde}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Gráficos en Barras: Cumplimiento por Área + Modalidades */}
+        <div className="grid md:grid-cols-2 gap-6">
+          <div className="bg-white rounded-2xl p-5 shadow-sm border border-neutral-200 space-y-3">
+            <h2 className="text-sm font-extrabold text-neutral-900">
+              Cumplimiento de Entregables por Área
+            </h2>
+            <div className="space-y-2.5">
+              {resumenPorArea.map((item) => (
+                <div key={item.area}>
+                  <div className="flex justify-between text-xs mb-1">
+                    <span className="font-bold text-neutral-700">{item.area}</span>
+                    <span className="text-neutral-500 font-semibold">
+                      {item.conEntregable}/{item.total} ({item.porcentaje}%)
+                    </span>
+                  </div>
+                  <div className="w-full bg-neutral-100 h-2.5 rounded-full overflow-hidden">
+                    <div
+                      className={`h-2.5 rounded-full transition-all ${
+                        item.porcentaje >= 80
+                          ? "bg-emerald-600"
+                          : item.porcentaje >= 40
+                          ? "bg-amber-500"
+                          : "bg-red-600"
+                      }`}
+                      style={{ width: `${item.porcentaje}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 shadow-sm border border-neutral-200 space-y-4">
+            <h2 className="text-sm font-extrabold text-neutral-900">Distribución por Modalidad</h2>
+            <div className="space-y-3">
+              {[
+                { label: "Presencial (Oficina)", count: countPresencial, color: "bg-emerald-600" },
+                { label: "Campo / Visita", count: countCampo, color: "bg-red-700" },
+                { label: "Remoto", count: countRemoto, color: "bg-orange-500" },
+                { label: "Sin registro (Ausente)", count: totalAusentes, color: "bg-neutral-300" },
+              ].map((m) => {
+                const pct = totalColabs > 0 ? Math.round((m.count / totalColabs) * 100) : 0;
+                return (
+                  <div key={m.label}>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="font-semibold text-neutral-700">{m.label}</span>
+                      <span className="font-bold text-neutral-900">
+                        {m.count} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="w-full bg-neutral-100 h-2.5 rounded-full overflow-hidden">
+                      <div
+                        className={`${m.color} h-2.5 rounded-full transition-all`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Feed en vivo de Respuestas de Pings */}
+        <div className="bg-white rounded-2xl p-5 shadow-sm border border-neutral-200 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-extrabold text-neutral-900">
+              Respuestas de Pings Recibidas Hoy ({respuestasPing.length})
+            </h2>
+          </div>
+          {respuestasPing.length === 0 ? (
+            <p className="text-xs text-neutral-500">
+              Aún nadie ha respondido un Ping Remoto en esta fecha.
+            </p>
+          ) : (
+            <div className="grid md:grid-cols-2 gap-2.5 max-h-60 overflow-y-auto pr-1">
+              {respuestasPing.map((r) => {
+                const colab = colaboradores.find((c) => c.id === r.colaborador_id);
+                const horaResp = new Date(r.respondido_en).toLocaleTimeString("es-PE", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit",
+                  hour12: false,
+                  timeZone: "America/Lima",
+                });
+                return (
+                  <div
+                    key={r.id}
+                    className="bg-orange-50/70 border border-orange-200 rounded-xl p-3 text-xs flex flex-col gap-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-extrabold text-neutral-900">
+                        {colab?.nombre || "Colaborador"}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                          r.a_tiempo
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {r.a_tiempo ? "A tiempo" : "Tarde"} • {horaResp}
+                      </span>
+                    </div>
+                    <p className="text-neutral-700">{r.actividad_actual}</p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {/* Controles superiores */}
         <div className="grid md:grid-cols-2 gap-6">
           <form onSubmit={guardarControlDiario} className="bg-white rounded-2xl p-5 shadow-sm border border-neutral-200 space-y-4">
@@ -558,7 +782,6 @@ export default function PanelGerencia() {
               </button>
             </div>
 
-            {/* Tarjeta de Código Activo de Hoy */}
             {codigoPizarraActivo && codigoPizarraActivo !== "NO_APLICA" ? (
               <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-center justify-between">
                 <div>
@@ -699,7 +922,6 @@ export default function PanelGerencia() {
 
                 const b1Tarde = b1.some((e) => e.hora_registro > "13:15:00");
                 const b2Tarde = b2.some((e) => e.hora_registro > "18:15:00");
-                const inactivoAlerta = (asis?.minutos_inactivo || 0) >= 45;
 
                 return (
                   <React.Fragment key={c.id}>
@@ -766,42 +988,35 @@ export default function PanelGerencia() {
                               </a>
                             )}
                           </div>
-                    ) : asis?.modalidad === "PRESENCIAL" ? (
-                       <span className="text-emerald-700 font-semibold text-[11px]">
-                         En Oficina
-                       </span>
-                     ) : asis?.modalidad === "REMOTO" ? (
-                       (() => {
-                         const respColab = respuestasPing.filter(
-                           (r) => r.colaborador_id === c.id
-                         );
-                         if (respColab.length > 0) {
-                           const ultima = respColab[respColab.length - 1];
-                           return (
-                             <span
-                               className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                                 ultima.a_tiempo
-                                   ? "bg-emerald-100 text-emerald-800"
-                                   : "bg-amber-100 text-amber-800"
-                               }`}
-                             >
-                               Ping {ultima.a_tiempo ? "OK" : "Tarde"} ({respColab.length})
-                             </span>
-                           );
-                         }
-                         return (
-                           <span className="text-neutral-600 font-semibold text-[11px]">
-                             Remoto (Sin pings resp.)
-                           </span>
-                         );
-                       })()
-
-
-
-
-
-
-                    
+                        ) : asis?.modalidad === "PRESENCIAL" ? (
+                          <span className="text-emerald-700 font-semibold text-[11px]">
+                            En Oficina
+                          </span>
+                        ) : asis?.modalidad === "REMOTO" ? (
+                          (() => {
+                            const respColab = respuestasPing.filter(
+                              (r) => r.colaborador_id === c.id
+                            );
+                            if (respColab.length > 0) {
+                              const ultima = respColab[0];
+                              return (
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                                    ultima.a_tiempo
+                                      ? "bg-emerald-100 text-emerald-800"
+                                      : "bg-amber-100 text-amber-800"
+                                  }`}
+                                >
+                                  Ping {ultima.a_tiempo ? "OK" : "Tarde"} ({respColab.length})
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="text-neutral-600 font-semibold text-[11px]">
+                                Remoto (Sin pings resp.)
+                              </span>
+                            );
+                          })()
                         ) : (
                           <span className="text-neutral-400">N/A</span>
                         )}
