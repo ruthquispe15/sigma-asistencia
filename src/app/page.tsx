@@ -794,18 +794,38 @@ export default function PortalColaborador() {
               </div>
 
               {modalidad !== "CAMPO" ? (
-                <div>
-                  <label className="block text-xs font-bold text-neutral-700 mb-1">
-                    {modalidad === "PRESENCIAL" ? "Código de Pizarra o Ventana" : "Código de Ventana o Meet"}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="EJ. SIGMA-01"
-                    value={codigoInput}
-                    onChange={(e) => setCodigoInput(e.target.value)}
-                    className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm uppercase font-mono focus:outline-none focus:border-red-700"
-                  />
+                <div className="space-y-2">
+                  {/* Indicador de estado del código de pizarra */}
+                  {modalidad === "PRESENCIAL" && (
+                    controlDiario?.codigo_pizarra && controlDiario.codigo_pizarra !== "NO_APLICA" ? (
+                      <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-[11px] font-semibold text-emerald-800">
+                        Código de pizarra habilitado hoy por Gerencia. Míralo en la pizarra de oficina e ingrésalo abajo.
+                      </div>
+                    ) : (
+                      <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-[11px] font-semibold text-amber-800">
+                        Gerencia aún no ha generado el código de pizarra para hoy ({fechaHoy}).
+                      </div>
+                    )
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-bold text-neutral-700 mb-1">
+                      {modalidad === "PRESENCIAL" ? "Código de Pizarra o Ventana" : "Código de Ventana o Meet"}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      disabled={
+                        modalidad === "PRESENCIAL" &&
+                        (!controlDiario?.codigo_pizarra || controlDiario.codigo_pizarra === "NO_APLICA") &&
+                        !ventanaAperturaVigente
+                      }
+                      placeholder="EJ. SIGMA-01"
+                      value={codigoInput}
+                      onChange={(e) => setCodigoInput(e.target.value)}
+                      className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm uppercase font-mono focus:outline-none focus:border-red-700 disabled:bg-neutral-100 disabled:text-neutral-400"
+                    />
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-3 bg-neutral-50 p-4 rounded-xl border border-neutral-200">
