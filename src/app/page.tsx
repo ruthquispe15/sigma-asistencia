@@ -46,10 +46,8 @@ export default function PortalColaborador() {
   const [asistenciaHoy, setAsistenciaHoy] = useState<AsistenciaHoy | null>(null);
   const [pingActivo, setPingActivo] = useState<PingActivo | null>(null);
   const [ahoraTick, setAhoraTick] = useState<number>(() => Date.now());
-
   const [colaboradorId, setColaboradorId] = useState("");
   const [correoInput, setCorreoInput] = useState("");
-
   const [modalidad, setModalidad] = useState<"PRESENCIAL" | "CAMPO" | "REMOTO">("PRESENCIAL");
   const [codigoInput, setCodigoInput] = useState("");
   const [codigoRetornoInput, setCodigoRetornoInput] = useState("");
@@ -57,22 +55,88 @@ export default function PortalColaborador() {
   const [fotoFile, setFotoFile] = useState<File | null>(null);
   const [fotoPreview, setFotoPreview] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
   const [bloque, setBloque] = useState<"BLOQUE_1_13H" | "BLOQUE_2_18H">("BLOQUE_1_13H");
   const [tipoReporte, setTipoReporte] = useState<"AVANCE_EN_CURSO" | "EXCEL_DIARIO" | "ENTREGABLE_FINAL">("AVANCE_EN_CURSO");
   const [idOperacion, setIdOperacion] = useState("");
   const [descripcion, setDescripcion] = useState("");
   const [evidencia, setEvidencia] = useState("");
   const [archivoEntregable, setArchivoEntregable] = useState<File | null>(null);
-
   const [codigoPingInput, setCodigoPingInput] = useState("");
   const [actividadPing, setActividadPing] = useState("");
-
   const [loading, setLoading] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
 
   const ultimaInteraccionRef = useRef<number>(Date.now());
+  const ultimoPingNotificadoRef = useRef<string | null>(null);
   const fechaHoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+
+  const activarNotificaciones = async () => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      if (Notification.permission === "default") {
+        await Notification.requestPermission();
+      }
+    }
+  };
+
+  const reproducirAlertaPing = () => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const ahora = ctx.currentTime;
+
+      [0, 0.25].forEach((offset) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, ahora + offset);
+        gain.gain.setValueAtTime(0.15, ahora + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, ahora + offset + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ahora + offset);
+        osc.stop(ahora + offset + 0.2);
+      });
+    } catch {
+      // El navegador puede bloquear el sonido si aún no hubo interacción previa
+    }
+  };
+
+  useEffect(() => {
+    const tituloOriginal = "SIGMA Comunicaciones - Control Operativo";
+
+    if (pingActivo) {
+      document.title = `🔴 ¡PING ACTIVO! (${pingActivo.codigo_ping}) - SIGMA`;
+
+      if (ultimoPingNotificadoRef.current !== pingActivo.id) {
+        ultimoPingNotificadoRef.current = pingActivo.id;
+        reproducirAlertaPing();
+
+        if (
+          typeof window !== "undefined" &&
+          "Notification" in window &&
+          Notification.permission === "granted"
+        ) {
+          const noti = new Notification("¡Ping Remoto SIGMA!", {
+            body: `Código: ${pingActivo.codigo_ping}. Responde en la pestaña 3. Ping Remoto.`,
+            requireInteraction: true,
+          });
+
+          noti.onclick = () => {
+            window.focus();
+            noti.close();
+          };
+        }
+      }
+    } else {
+      document.title = tituloOriginal;
+    }
+
+    return () => {
+      document.title = tituloOriginal;
+    };
+  }, [pingActivo]);
 
   useEffect(() => {
     cargarDatosIniciales();
@@ -108,9 +172,7 @@ export default function PortalColaborador() {
       ) {
         return;
       }
-
       const minutosSinActividad = Math.floor((Date.now() - ultimaInteraccionRef.current) / 60000);
-
       const { data: asisHoy } = await supabase
         .from("asistencias")
         .select("id, minutos_inactivo")
@@ -196,7 +258,6 @@ export default function PortalColaborador() {
         .eq("ping_id", pings[0].id)
         .eq("colaborador_id", colabId)
         .maybeSingle();
-
       setPingActivo(yaResp ? null : pings[0]);
     } else {
       setPingActivo(null);
@@ -258,12 +319,10 @@ export default function PortalColaborador() {
   async function registrarAsistencia(e: React.FormEvent) {
     e.preventDefault();
     setMensaje(null);
-
     const colab = validarColaboradorYCorreo();
     if (!colab) return;
 
     const esMovil = esDispositivoMovil();
-
     if ((modalidad === "PRESENCIAL" || modalidad === "REMOTO") && esMovil) {
       setMensaje({
         tipo: "error",
@@ -297,14 +356,12 @@ export default function PortalColaborador() {
     }
 
     let entroConVentanaTemp = false;
-
     if (modalidad === "PRESENCIAL" || modalidad === "REMOTO") {
       const codeEntered = codigoInput.trim().toUpperCase();
       const matchPizarra =
         controlDiario?.codigo_pizarra &&
         controlDiario.codigo_pizarra !== "NO_APLICA" &&
         codeEntered === controlDiario.codigo_pizarra.trim().toUpperCase();
-
       const matchTemp =
         ventanaAperturaVigente &&
         controlDiario?.codigo_apertura_temp &&
@@ -334,16 +391,13 @@ export default function PortalColaborador() {
     setLoading(true);
     try {
       let fotoUrl = null;
-
       if (modalidad === "CAMPO" && fotoFile) {
         const ext = fotoFile.name.split(".").pop() || "jpg";
         const fileName = `${fechaHoy}/${colab.id}-${Date.now()}.${ext}`;
         const { error: uploadError } = await supabase.storage
           .from("evidencias-campo")
           .upload(fileName, fotoFile, { upsert: true });
-
         if (uploadError) throw new Error("Error al subir la foto en vivo: " + uploadError.message);
-
         const { data: pubUrl } = supabase.storage.from("evidencias-campo").getPublicUrl(fileName);
         fotoUrl = pubUrl.publicUrl;
       }
@@ -352,9 +406,7 @@ export default function PortalColaborador() {
         timeZone: "America/Lima",
         hour12: false,
       });
-
-      const estadoPuntualidad =
-        entroConVentanaTemp || ahoraLima <= colab.hora_entrada_limite ? "PUNTUAL" : "TARDANZA";
+      const estadoPuntualidad = entroConVentanaTemp || ahoraLima <= colab.hora_entrada_limite ? "PUNTUAL" : "TARDANZA";
 
       const { error } = await supabase.from("asistencias").insert({
         fecha: fechaHoy,
@@ -394,7 +446,6 @@ export default function PortalColaborador() {
   async function registrarRetornoOficina(e: React.FormEvent) {
     e.preventDefault();
     setMensaje(null);
-
     const colab = validarColaboradorYCorreo();
     if (!colab || !asistenciaHoy) return;
 
@@ -442,7 +493,6 @@ export default function PortalColaborador() {
         timeZone: "America/Lima",
         hour12: false,
       });
-
       const { error } = await supabase
         .from("asistencias")
         .update({
@@ -470,7 +520,6 @@ export default function PortalColaborador() {
   async function registrarEntregable(e: React.FormEvent) {
     e.preventDefault();
     setMensaje(null);
-
     const colab = validarColaboradorYCorreo();
     if (!colab) return;
 
@@ -490,16 +539,13 @@ export default function PortalColaborador() {
     setLoading(true);
     try {
       let archivoUrl = null;
-
       if (archivoEntregable) {
         const cleanName = archivoEntregable.name.replace(/[^a-zA-Z0-9._-]/g, "_");
         const path = `${fechaHoy}/${colab.id}-${Date.now()}-${cleanName}`;
         const { error: upErr } = await supabase.storage
           .from("archivos-entregables")
           .upload(path, archivoEntregable, { upsert: true });
-
         if (upErr) throw new Error("Error subiendo archivo: " + upErr.message);
-
         const { data: pub } = supabase.storage.from("archivos-entregables").getPublicUrl(path);
         archivoUrl = pub.publicUrl;
       }
@@ -542,7 +588,6 @@ export default function PortalColaborador() {
   async function responderPing(e: React.FormEvent) {
     e.preventDefault();
     setMensaje(null);
-
     const colab = validarColaboradorYCorreo();
     if (!colab) return;
 
@@ -605,10 +650,14 @@ export default function PortalColaborador() {
               className="h-12 w-auto object-contain rounded"
             />
             <div>
-              <p className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider">Control Operativo</p>
+              <p className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider">
+                Control Operativo
+              </p>
               <p className="text-xs text-neutral-600 mt-0.5">
                 {fechaHoy} •{" "}
-                <span className="font-bold text-red-700">{controlDiario?.modalidad_oficial || "PRESENCIAL"}</span>
+                <span className="font-bold text-red-700">
+                  {controlDiario?.modalidad_oficial || "PRESENCIAL"}
+                </span>
               </p>
             </div>
           </div>
@@ -624,7 +673,9 @@ export default function PortalColaborador() {
         {ventanaAperturaVigente && !esDispositivoMovil() && (
           <div className="mb-5 bg-emerald-50 border border-emerald-300 rounded-xl p-3.5 flex items-center justify-between">
             <div>
-              <p className="text-xs font-extrabold text-emerald-900">Ventana de Ingreso Puntual Abierta</p>
+              <p className="text-xs font-extrabold text-emerald-900">
+                Ventana de Ingreso Puntual Abierta
+              </p>
               <p className="text-[11px] text-emerald-700 mt-0.5">
                 Código vigente:{" "}
                 <span className="font-mono font-extrabold bg-white px-2 py-0.5 rounded border border-emerald-300">
@@ -642,13 +693,31 @@ export default function PortalColaborador() {
           </div>
         )}
 
+        {/* Botón para activar notificaciones de Windows/Chrome */}
+        {typeof window !== "undefined" &&
+          "Notification" in window &&
+          Notification.permission !== "granted" && (
+            <div className="mb-4 flex justify-end">
+              <button
+                type="button"
+                onClick={activarNotificaciones}
+                className="text-xs font-semibold px-3 py-1.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-200 transition"
+              >
+                🔔 Activar alertas de Ping en Windows/Chrome
+              </button>
+            </div>
+          )}
+
         {/* Banner de Ping Sorpresa Activo */}
         {pingActivo && (
           <div className="mb-5 bg-orange-50 border border-orange-300 rounded-xl p-3.5 flex items-center justify-between">
             <div>
-              <p className="text-xs font-extrabold text-orange-900">Ping Remoto Sorpresa Activo</p>
+              <p className="text-xs font-extrabold text-orange-900">
+                Ping Remoto Sorpresa Activo
+              </p>
               <p className="text-[11px] text-orange-800 mt-0.5">
-                Ingresa el código <span className="font-mono font-bold">{pingActivo.codigo_ping}</span> en la pestaña{" "}
+                Ingresa el código{" "}
+                <span className="font-mono font-bold">{pingActivo.codigo_ping}</span> en la pestaña{" "}
                 <strong>3. Ping Remoto</strong>.
               </p>
             </div>
@@ -666,27 +735,42 @@ export default function PortalColaborador() {
         <div className="grid grid-cols-3 gap-2 mb-6">
           <button
             type="button"
-            onClick={() => { setTab("asistencia"); setMensaje(null); }}
+            onClick={() => {
+              setTab("asistencia");
+              setMensaje(null);
+            }}
             className={`py-2.5 text-xs font-bold rounded-lg transition ${
-              tab === "asistencia" ? "bg-red-700 text-white shadow-sm" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
+              tab === "asistencia"
+                ? "bg-red-700 text-white shadow-sm"
+                : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
             }`}
           >
             1. Asistencia
           </button>
           <button
             type="button"
-            onClick={() => { setTab("entregables"); setMensaje(null); }}
+            onClick={() => {
+              setTab("entregables");
+              setMensaje(null);
+            }}
             className={`py-2.5 text-xs font-bold rounded-lg transition ${
-              tab === "entregables" ? "bg-red-700 text-white shadow-sm" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
+              tab === "entregables"
+                ? "bg-red-700 text-white shadow-sm"
+                : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
             }`}
           >
             2. Entregables
           </button>
           <button
             type="button"
-            onClick={() => { setTab("ping"); setMensaje(null); }}
+            onClick={() => {
+              setTab("ping");
+              setMensaje(null);
+            }}
             className={`py-2.5 text-xs font-bold rounded-lg transition relative ${
-              tab === "ping" ? "bg-red-700 text-white shadow-sm" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
+              tab === "ping"
+                ? "bg-red-700 text-white shadow-sm"
+                : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
             }`}
           >
             3. Ping Remoto
@@ -724,9 +808,10 @@ export default function PortalColaborador() {
               ))}
             </select>
           </div>
-
           <div>
-            <label className="block text-xs font-bold text-neutral-700 mb-1">Correo Corporativo</label>
+            <label className="block text-xs font-bold text-neutral-700 mb-1">
+              Correo Corporativo
+            </label>
             <input
               type="email"
               required
@@ -747,9 +832,13 @@ export default function PortalColaborador() {
                 className="bg-neutral-900 text-white rounded-xl p-4 space-y-3"
               >
                 <div>
-                  <p className="text-xs font-extrabold">¿Regresaste de Campo a la Oficina de SIGMA?</p>
+                  <p className="text-xs font-extrabold">
+                    ¿Regresaste de Campo a la Oficina de SIGMA?
+                  </p>
                   <p className="text-[11px] text-neutral-300 mt-0.5">
-                    Marcaste ingreso en Campo a las <strong>{asistenciaHoy.hora_registro}</strong>. Ingresa el código de pizarra desde tu laptop en oficina para registrar tu retorno.
+                    Marcaste ingreso en Campo a las <strong>{asistenciaHoy.hora_registro}</strong>.
+                    Ingresa el código de pizarra desde tu laptop en oficina para registrar tu
+                    retorno.
                   </p>
                 </div>
                 <div className="flex gap-2">
@@ -774,17 +863,21 @@ export default function PortalColaborador() {
 
             {asistenciaHoy?.hora_retorno_oficina && (
               <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-800 font-semibold">
-                Ingreso en Campo ({asistenciaHoy.hora_registro}) • Retorno a Oficina registrado a las{" "}
-                <strong>{asistenciaHoy.hora_retorno_oficina}</strong>.
+                Ingreso en Campo ({asistenciaHoy.hora_registro}) • Retorno a Oficina registrado a
+                las <strong>{asistenciaHoy.hora_retorno_oficina}</strong>.
               </div>
             )}
 
             <form onSubmit={registrarAsistencia} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1">Modalidad de Trabajo</label>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
+                  Modalidad de Trabajo
+                </label>
                 <select
                   value={modalidad}
-                  onChange={(e) => setModalidad(e.target.value as "PRESENCIAL" | "CAMPO" | "REMOTO")}
+                  onChange={(e) =>
+                    setModalidad(e.target.value as "PRESENCIAL" | "CAMPO" | "REMOTO")
+                  }
                   className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm text-neutral-900 bg-white focus:outline-none focus:border-red-700"
                 >
                   <option value="PRESENCIAL">Presencial (Oficina - Código Pizarra)</option>
@@ -795,29 +888,30 @@ export default function PortalColaborador() {
 
               {modalidad !== "CAMPO" ? (
                 <div className="space-y-2">
-                  {/* Indicador de estado del código de pizarra */}
-                  {modalidad === "PRESENCIAL" && (
-                    controlDiario?.codigo_pizarra && controlDiario.codigo_pizarra !== "NO_APLICA" ? (
+                  {modalidad === "PRESENCIAL" &&
+                    (controlDiario?.codigo_pizarra && controlDiario.codigo_pizarra !== "NO_APLICA" ? (
                       <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-[11px] font-semibold text-emerald-800">
-                        Código de pizarra habilitado hoy por Gerencia. Míralo en la pizarra de oficina e ingrésalo abajo.
+                        Código de pizarra habilitado hoy por Gerencia. Míralo en la pizarra de
+                        oficina e ingrésalo abajo.
                       </div>
                     ) : (
                       <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-[11px] font-semibold text-amber-800">
                         Gerencia aún no ha generado el código de pizarra para hoy ({fechaHoy}).
                       </div>
-                    )
-                  )}
-
+                    ))}
                   <div>
                     <label className="block text-xs font-bold text-neutral-700 mb-1">
-                      {modalidad === "PRESENCIAL" ? "Código de Pizarra o Ventana" : "Código de Ventana o Meet"}
+                      {modalidad === "PRESENCIAL"
+                        ? "Código de Pizarra o Ventana"
+                        : "Código de Ventana o Meet"}
                     </label>
                     <input
                       type="text"
                       required
                       disabled={
                         modalidad === "PRESENCIAL" &&
-                        (!controlDiario?.codigo_pizarra || controlDiario.codigo_pizarra === "NO_APLICA") &&
+                        (!controlDiario?.codigo_pizarra ||
+                          controlDiario.codigo_pizarra === "NO_APLICA") &&
                         !ventanaAperturaVigente
                       }
                       placeholder="EJ. SIGMA-01"
@@ -838,7 +932,6 @@ export default function PortalColaborador() {
                       {gpsCoords ? `GPS Capturado: ${gpsCoords}` : "1. Capturar Ubicación GPS en Vivo"}
                     </button>
                   </div>
-
                   <div>
                     <input
                       ref={fileInputRef}
@@ -856,7 +949,11 @@ export default function PortalColaborador() {
                       {fotoFile ? "Foto Capturada (Cambiar)" : "2. Tomar Foto en Vivo (Cámara)"}
                     </button>
                     {fotoPreview && (
-                      <img src={fotoPreview} alt="Vista previa campo" className="mt-2 h-32 w-full object-cover rounded-lg border" />
+                      <img
+                        src={fotoPreview}
+                        alt="Vista previa campo"
+                        className="mt-2 h-32 w-full object-cover rounded-lg border"
+                      />
                     )}
                   </div>
                 </div>
@@ -878,7 +975,9 @@ export default function PortalColaborador() {
           <form onSubmit={registrarEntregable} className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1">Bloque Horario</label>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
+                  Bloque Horario
+                </label>
                 <select
                   value={bloque}
                   onChange={(e) => setBloque(e.target.value as "BLOQUE_1_13H" | "BLOQUE_2_18H")}
@@ -888,13 +987,16 @@ export default function PortalColaborador() {
                   <option value="BLOQUE_2_18H">Bloque 2 (Cierre 6:00 PM)</option>
                 </select>
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1">Tipo de Reporte</label>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
+                  Tipo de Reporte
+                </label>
                 <select
                   value={tipoReporte}
                   onChange={(e) =>
-                    setTipoReporte(e.target.value as "AVANCE_EN_CURSO" | "EXCEL_DIARIO" | "ENTREGABLE_FINAL")
+                    setTipoReporte(
+                      e.target.value as "AVANCE_EN_CURSO" | "EXCEL_DIARIO" | "ENTREGABLE_FINAL"
+                    )
                   }
                   className="w-full border border-neutral-300 rounded-lg px-2.5 py-2 text-xs text-neutral-900 bg-white"
                 >
@@ -946,7 +1048,6 @@ export default function PortalColaborador() {
                   className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs text-neutral-900 bg-white"
                 />
               </div>
-
               <div>
                 <label className="block text-xs font-bold text-neutral-700 mb-1">
                   O adjuntar archivo directo (.doc, .docx, .xlsx, .pdf)
@@ -979,7 +1080,10 @@ export default function PortalColaborador() {
                 <p className="mt-1">
                   Expira a las:{" "}
                   <span className="font-mono font-bold">
-                    {new Date(pingActivo.expira_en).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}
+                    {new Date(pingActivo.expira_en).toLocaleTimeString("es-PE", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
                   </span>
                 </p>
               </div>
@@ -990,7 +1094,9 @@ export default function PortalColaborador() {
             )}
 
             <div>
-              <label className="block text-xs font-bold text-neutral-700 mb-1">Código del Ping</label>
+              <label className="block text-xs font-bold text-neutral-700 mb-1">
+                Código del Ping
+              </label>
               <input
                 type="text"
                 required
@@ -1002,7 +1108,9 @@ export default function PortalColaborador() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-neutral-700 mb-1">¿Qué estás ejecutando ahora mismo?</label>
+              <label className="block text-xs font-bold text-neutral-700 mb-1">
+                ¿Qué estás ejecutando ahora mismo?
+              </label>
               <input
                 type="text"
                 required
