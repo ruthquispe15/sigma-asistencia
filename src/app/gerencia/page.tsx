@@ -121,6 +121,20 @@ export default function PanelGerencia() {
       setCodigoAperturaTemp(ctrl.codigo_apertura_temp || null);
       setAperturaExpiraEn(ctrl.apertura_expira_en || null);
       setPingsAutoActivos(Boolean(ctrl.pings_auto_activos));
+
+      if (ctrl.actualizado_en) {
+        setHoraGuardadoCodigo(
+          new Date(ctrl.actualizado_en).toLocaleTimeString("es-PE", {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: false,
+            timeZone: "America/Lima",
+          })
+        );
+      } else {
+        setHoraGuardadoCodigo(null);
+      }
     } else {
       setCodigoPizarraActivo("");
       setHoraGuardadoCodigo(null);
@@ -172,12 +186,15 @@ export default function PanelGerencia() {
         ? "NO_APLICA"
         : codigoPizarraInput.trim().toUpperCase() || codigoPizarraActivo || "SIGMA-01";
 
+    const ahoraISO = new Date().toISOString();
+
     const { error } = await supabase.from("control_diario").upsert(
       {
         fecha: fechaSeleccionada,
         modalidad_oficial: modalidadOficial,
         codigo_pizarra: codigoFinal,
         ip_oficina: ipOficina || null,
+        actualizado_en: ahoraISO,
         ...(modalidadOficial === "PRESENCIAL"
           ? { codigo_apertura_temp: null, apertura_expira_en: null }
           : {}),
@@ -188,7 +205,7 @@ export default function PanelGerencia() {
     if (error) {
       setMsgStatus("Error: " + error.message);
     } else {
-      const horaActual = new Date().toLocaleTimeString("es-PE", {
+      const horaActual = new Date(ahoraISO).toLocaleTimeString("es-PE", {
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",
@@ -557,7 +574,7 @@ export default function PanelGerencia() {
                     {modalidadOficial}
                   </span>
                   {horaGuardadoCodigo && (
-                    <p className="text-[10px] text-emerald-700 mt-1">
+                    <p className="text-[10px] text-emerald-700 font-semibold mt-1">
                       Guardado: {horaGuardadoCodigo}
                     </p>
                   )}
