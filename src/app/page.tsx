@@ -11,6 +11,7 @@ interface Colaborador {
   area: string;
   tipo_jornada: string;
   hora_entrada_limite: string;
+  pin_personal?: string | null;
 }
 
 interface ControlDiario {
@@ -28,6 +29,7 @@ interface AsistenciaHoy {
   modalidad: string;
   hora_registro: string;
   hora_retorno_oficina?: string | null;
+  hora_salida?: string | null;
 }
 
 interface PingActivo {
@@ -48,6 +50,7 @@ export default function PortalColaborador() {
   const [ahoraTick, setAhoraTick] = useState<number>(() => Date.now());
   const [colaboradorId, setColaboradorId] = useState("");
   const [correoInput, setCorreoInput] = useState("");
+  const [pinPersonalInput, setPinPersonalInput] = useState("");
   const [modalidad, setModalidad] = useState<"PRESENCIAL" | "CAMPO" | "REMOTO">("PRESENCIAL");
   const [codigoInput, setCodigoInput] = useState("");
   const [codigoRetornoInput, setCodigoRetornoInput] = useState("");
@@ -232,7 +235,7 @@ export default function PortalColaborador() {
   async function verificarAsistenciaHoy(colabId: string) {
     const { data } = await supabase
       .from("asistencias")
-      .select("id, modalidad, hora_registro, hora_retorno_oficina")
+      .select("id, modalidad, hora_registro, hora_retorno_oficina, hora_salida")
       .eq("fecha", fechaHoy)
       .eq("colaborador_id", colabId)
       .maybeSingle();
@@ -304,6 +307,11 @@ export default function PortalColaborador() {
       setMensaje({ tipo: "error", texto: "El correo corporativo no coincide con el colaborador seleccionado." });
       return null;
     }
+    const pinEsperado = (colab.pin_personal || "1234").trim();
+    if (pinPersonalInput.trim() !== pinEsperado) {
+      setMensaje({ tipo: "error", texto: "PIN personal incorrecto. Verifica tus 4 dígitos." });
+      return null;
+    }
     return colab;
   }
 
@@ -346,7 +354,7 @@ export default function PortalColaborador() {
         if (dataIp.ip && dataIp.ip !== controlDiario.ip_oficina) {
           setMensaje({
             tipo: "error",
-            texto: "No estás conectado a la red Wi-Fi de la oficina de SIGMA. Si trabajas desde casa, marca modalidad REMOTO.",
+            texto: "No estás conectado a la red de la oficina de SIGMA. Si trabajas desde casa, marca modalidad REMOTO.",
           });
           return;
         }
@@ -443,6 +451,41 @@ export default function PortalColaborador() {
     }
   }
 
+  async function registrarSalida() {
+    setMensaje(null);
+    const colab = validarColaboradorYCorreo();
+    if (!colab || !asistenciaHoy) return;
+
+    setLoading(true);
+    try {
+      const ahoraLima = new Date().toLocaleTimeString("en-GB", {
+        timeZone: "America/Lima",
+        hour12: false,
+      });
+
+      const { error } = await supabase
+        .from("asistencias")
+        .update({
+          hora_salida: ahoraLima,
+          ultima_actividad: new Date().toISOString(),
+        })
+        .eq("id", asistenciaHoy.id);
+
+      if (error) throw new Error(error.message);
+
+      setMensaje({
+        tipo: "ok",
+        texto: `Salida registrada exitosamente a las ${ahoraLima}.`,
+      });
+      verificarAsistenciaHoy(colab.id);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Error al registrar salida.";
+      setMensaje({ tipo: "error", texto: msg });
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function registrarRetornoOficina(e: React.FormEvent) {
     e.preventDefault();
     setMensaje(null);
@@ -464,7 +507,7 @@ export default function PortalColaborador() {
         if (dataIp.ip && dataIp.ip !== controlDiario.ip_oficina) {
           setMensaje({
             tipo: "error",
-            texto: "No estás conectado al Wi-Fi de la oficina de SIGMA para marcar retorno.",
+            texto: "No estás conectado a la red de la oficina de SIGMA para marcar retorno.",
           });
           return;
         }
@@ -792,7 +835,7 @@ export default function PortalColaborador() {
           </div>
         )}
 
-        {/* Identificación común */}
+        {/* Identificación común con PIN personal */}
         <div className="space-y-4 mb-5">
           <div>
             <label className="block text-xs font-bold text-neutral-700 mb-1">Colaborador</label>
@@ -808,18 +851,34 @@ export default function PortalColaborador() {
               ))}
             </select>
           </div>
-          <div>
-            <label className="block text-xs font-bold text-neutral-700 mb-1">
-              Correo Corporativo
-            </label>
-            <input
-              type="email"
-              required
-              placeholder="usuario@sigmacomunicaciones.com.pe"
-              value={correoInput}
-              onChange={(e) => setCorreoInput(e.target.value)}
-              className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm text-neutral-900 focus:outline-none focus:border-red-700"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-neutral-700 mb-1">
+                Correo Corporativo
+              </label>
+              <input
+                type="email"
+                required
+                placeholder="usuario@sigmacomunicaciones.com.pe"
+                value={correoInput}
+                onChange={(e) => setCorreoInput(e.target.value)}
+                className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm text-neutral-900 focus:outline-none focus:border-red-700"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-neutral-700 mb-1">
+                PIN Personal
+              </label>
+              <input
+                type="password"
+                maxLength={6}
+                required
+                placeholder="4 dígitos"
+                value={pinPersonalInput}
+                onChange={(e) => setPinPersonalInput(e.target.value)}
+                className="w-full border border-neutral-300 rounded-lg px-3 py-2.5 text-sm text-center font-mono text-neutral-900 focus:outline-none focus:border-red-700"
+              />
+            </div>
           </div>
         </div>
 
@@ -865,6 +924,39 @@ export default function PortalColaborador() {
               <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-800 font-semibold">
                 Ingreso en Campo ({asistenciaHoy.hora_registro}) • Retorno a Oficina registrado a
                 las <strong>{asistenciaHoy.hora_retorno_oficina}</strong>.
+              </div>
+            )}
+
+            {/* Tarjeta de Salida */}
+            {asistenciaHoy && (
+              <div className="bg-neutral-50 border border-neutral-200 rounded-xl p-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-extrabold text-neutral-900">
+                    Jornada de hoy ({asistenciaHoy.modalidad})
+                  </p>
+                  <p className="text-[11px] text-neutral-600 mt-0.5">
+                    Ingreso: <strong>{asistenciaHoy.hora_registro}</strong>
+                    {asistenciaHoy.hora_salida && (
+                      <>
+                        {" "}• Salida: <strong className="text-emerald-700">{asistenciaHoy.hora_salida}</strong>
+                      </>
+                    )}
+                  </p>
+                </div>
+                {!asistenciaHoy.hora_salida ? (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={registrarSalida}
+                    className="bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold px-3.5 py-2 rounded-lg shrink-0 disabled:opacity-50"
+                  >
+                    Registrar Salida
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-bold px-2.5 py-1 rounded bg-emerald-100 text-emerald-800">
+                    Salida OK
+                  </span>
+                )}
               </div>
             )}
 
