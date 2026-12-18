@@ -23,6 +23,7 @@ interface Asistencia {
   gps_lat_lng: string | null;
   foto_url: string | null;
   minutos_inactivo?: number;
+  ultima_actividad?: string | null;
 }
 
 interface Entregable {
@@ -419,6 +420,7 @@ export default function PanelGerencia() {
     link.click();
     document.body.removeChild(link);
   }
+
   if (!autenticado) {
     return (
       <div className="min-h-screen bg-neutral-900 flex items-center justify-center p-4">
@@ -698,13 +700,44 @@ export default function PanelGerencia() {
                             )}
                           </div>
                         ) : asis ? (
-                          inactivoAlerta ? (
-                            <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
-                              Inactivo {asis.minutos_inactivo}m
-                            </span>
-                          ) : (
-                            <span className="text-emerald-700 font-semibold text-[11px]">Laptop activa</span>
-                          )
+                          (() => {
+                            const ultimaMs = asis.ultima_actividad
+                              ? new Date(asis.ultima_actividad).getTime()
+                              : 0;
+                            const minSinSenal = ultimaMs
+                              ? Math.max(0, Math.floor((Date.now() - ultimaMs) / 60000))
+                              : 999;
+                            const horaUltima = asis.ultima_actividad
+                              ? new Date(asis.ultima_actividad).toLocaleTimeString("es-PE", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                  hour12: false,
+                                })
+                              : null;
+
+                            if (inactivoAlerta) {
+                              return (
+                                <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
+                                  Inactivo {asis.minutos_inactivo}m
+                                </span>
+                              );
+                            }
+                            if (minSinSenal >= 30) {
+                              return (
+                                <span
+                                  className="text-[10px] font-bold bg-red-100 text-red-700 px-2 py-0.5 rounded"
+                                  title={horaUltima ? `Última señal: ${horaUltima}` : "Sin señal registrada"}
+                                >
+                                  Sin señal ({horaUltima ? `${minSinSenal}m` : "sin registro"})
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="text-emerald-700 font-semibold text-[11px]">
+                                Activo ({horaUltima || asis.hora_registro.slice(0, 5)})
+                              </span>
+                            );
+                          })()
                         ) : (
                           <span className="text-neutral-400">N/A</span>
                         )}
