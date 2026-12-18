@@ -65,7 +65,9 @@ export default function PanelGerencia() {
     new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" })
   );
   const [modalidadOficial, setModalidadOficial] = useState("PRESENCIAL");
-  const [codigoPizarra, setCodigoPizarra] = useState("");
+  const [codigoPizarraInput, setCodigoPizarraInput] = useState("");
+  const [codigoPizarraActivo, setCodigoPizarraActivo] = useState("");
+  const [horaGuardadoCodigo, setHoraGuardadoCodigo] = useState<string | null>(null);
   const [ipOficina, setIpOficina] = useState<string>("");
   const [codigoAperturaTemp, setCodigoAperturaTemp] = useState<string | null>(null);
   const [aperturaExpiraEn, setAperturaExpiraEn] = useState<string | null>(null);
@@ -114,13 +116,14 @@ export default function PanelGerencia() {
 
     if (ctrl) {
       setModalidadOficial(ctrl.modalidad_oficial);
-      setCodigoPizarra(ctrl.codigo_pizarra || "");
+      setCodigoPizarraActivo(ctrl.codigo_pizarra || "");
       setIpOficina(ctrl.ip_oficina || "");
       setCodigoAperturaTemp(ctrl.codigo_apertura_temp || null);
       setAperturaExpiraEn(ctrl.apertura_expira_en || null);
       setPingsAutoActivos(Boolean(ctrl.pings_auto_activos));
     } else {
-      setCodigoPizarra("");
+      setCodigoPizarraActivo("");
+      setHoraGuardadoCodigo(null);
       setIpOficina("");
       setCodigoAperturaTemp(null);
       setAperturaExpiraEn(null);
@@ -167,7 +170,7 @@ export default function PanelGerencia() {
     const codigoFinal =
       modalidadOficial === "REMOTO"
         ? "NO_APLICA"
-        : codigoPizarra.trim().toUpperCase() || "SIGMA-01";
+        : codigoPizarraInput.trim().toUpperCase() || codigoPizarraActivo || "SIGMA-01";
 
     const { error } = await supabase.from("control_diario").upsert(
       {
@@ -185,7 +188,16 @@ export default function PanelGerencia() {
     if (error) {
       setMsgStatus("Error: " + error.message);
     } else {
-      setCodigoPizarra(codigoFinal);
+      const horaActual = new Date().toLocaleTimeString("es-PE", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+        timeZone: "America/Lima",
+      });
+      setCodigoPizarraActivo(codigoFinal);
+      setCodigoPizarraInput("");
+      setHoraGuardadoCodigo(horaActual);
       if (modalidadOficial === "PRESENCIAL") {
         setCodigoAperturaTemp(null);
         setAperturaExpiraEn(null);
@@ -193,7 +205,7 @@ export default function PanelGerencia() {
       setMsgStatus(
         modalidadOficial === "REMOTO"
           ? "Día configurado como REMOTO (código físico deshabilitado para evitar uso por AnyDesk)."
-          : "Control diario guardado correctamente."
+          : `Control diario guardado: ${codigoFinal} (${fechaSeleccionada} a las ${horaActual}).`
       );
     }
   }
@@ -214,7 +226,8 @@ export default function PanelGerencia() {
         {
           fecha: fechaSeleccionada,
           modalidad_oficial: modalidadOficial,
-          codigo_pizarra: modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra || "SIGMA-01",
+          codigo_pizarra:
+            modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarraActivo || "SIGMA-01",
           ip_oficina: ipDetectada,
         },
         { onConflict: "fecha" }
@@ -224,7 +237,9 @@ export default function PanelGerencia() {
         setMsgStatus("Error al guardar IP: " + error.message);
       } else {
         setIpOficina(ipDetectada);
-        setMsgStatus(`IP de Oficina fijada hoy: ${ipDetectada}. Solo quienes estén en esta red podrán marcar PRESENCIAL.`);
+        setMsgStatus(
+          `IP de Oficina fijada hoy: ${ipDetectada}. Solo quienes estén en esta red podrán marcar PRESENCIAL.`
+        );
       }
     } catch {
       setMsgStatus("Error de conexión al consultar la IP.");
@@ -242,7 +257,8 @@ export default function PanelGerencia() {
       {
         fecha: fechaSeleccionada,
         modalidad_oficial: modalidadOficial,
-        codigo_pizarra: modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra || "SIGMA-01",
+        codigo_pizarra:
+          modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarraActivo || "SIGMA-01",
         ip_oficina: ipOficina || null,
         codigo_apertura_temp: code,
         apertura_expira_en: expira.toISOString(),
@@ -290,7 +306,8 @@ export default function PanelGerencia() {
       {
         fecha: fechaSeleccionada,
         modalidad_oficial: modalidadOficial,
-        codigo_pizarra: modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra || "SIGMA-01",
+        codigo_pizarra:
+          modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarraActivo || "SIGMA-01",
         ip_oficina: ipOficina || null,
         pings_auto_activos: true,
       },
@@ -523,6 +540,37 @@ export default function PanelGerencia() {
                 {ipOficina ? `IP Oficina: ${ipOficina}` : "Fijar IP de Oficina"}
               </button>
             </div>
+
+            {/* Tarjeta de Código Activo de Hoy */}
+            {codigoPizarraActivo && codigoPizarraActivo !== "NO_APLICA" ? (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-center justify-between">
+                <div>
+                  <p className="text-[10px] font-bold uppercase text-emerald-700">
+                    Código Pizarra Activo ({fechaSeleccionada})
+                  </p>
+                  <p className="text-sm font-extrabold text-emerald-900 font-mono mt-0.5">
+                    {codigoPizarraActivo}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="inline-block bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded">
+                    {modalidadOficial}
+                  </span>
+                  {horaGuardadoCodigo && (
+                    <p className="text-[10px] text-emerald-700 mt-1">
+                      Guardado: {horaGuardadoCodigo}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] font-semibold text-amber-800">
+                {modalidadOficial === "REMOTO"
+                  ? `Día configurado como REMOTO (${fechaSeleccionada}). Código físico deshabilitado.`
+                  : `Aún no hay código de pizarra guardado para ${fechaSeleccionada}.`}
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-neutral-600 mb-1">Modalidad Oficial</label>
@@ -537,13 +585,15 @@ export default function PanelGerencia() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-neutral-600 mb-1">Código Pizarra</label>
+                <label className="block text-xs font-bold text-neutral-600 mb-1">
+                  Nuevo Código Pizarra
+                </label>
                 <input
                   type="text"
                   disabled={modalidadOficial === "REMOTO"}
-                  placeholder={modalidadOficial === "REMOTO" ? "NO_APLICA" : "EJ. SIGMA-01"}
-                  value={modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarra}
-                  onChange={(e) => setCodigoPizarra(e.target.value)}
+                  placeholder={modalidadOficial === "REMOTO" ? "NO_APLICA" : "EJ. SIGMA-02"}
+                  value={modalidadOficial === "REMOTO" ? "NO_APLICA" : codigoPizarraInput}
+                  onChange={(e) => setCodigoPizarraInput(e.target.value)}
                   className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs font-mono uppercase disabled:bg-neutral-100"
                 />
               </div>
