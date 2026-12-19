@@ -15,10 +15,12 @@ interface Colaborador {
 
 interface Asistencia {
   id: string;
+  fecha?: string;
   colaborador_id: string;
   modalidad: string;
   hora_registro: string;
   hora_retorno_oficina?: string | null;
+  hora_salida?: string | null;
   estado_puntualidad: string;
   gps_lat_lng: string | null;
   foto_url: string | null;
@@ -28,6 +30,7 @@ interface Asistencia {
 
 interface Entregable {
   id: string;
+  fecha?: string;
   colaborador_id: string;
   bloque: string;
   tipo_reporte?: string;
@@ -56,17 +59,23 @@ interface RespuestaPing {
   a_tiempo: boolean;
 }
 
+const MODALIDADES_EXCEPCION = ["VACACIONES", "DESCANSO_MEDICO", "JUSTIFICADO"];
+
 export default function PanelGerencia() {
   const [autenticado, setAutenticado] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
+  const [validandoPin, setValidandoPin] = useState(false);
 
   const [tab, setTab] = useState<"dashboard" | "operacion">("dashboard");
   const [filtroTabla, setFiltroTabla] = useState<"todos" | "ausentes" | "alertas">("todos");
 
-  const [fechaSeleccionada, setFechaSeleccionada] = useState(() =>
-    new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" })
-  );
+  const hoyISO = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+  const [fechaSeleccionada, setFechaSeleccionada] = useState(hoyISO);
+  const [rangoInicio, setRangoInicio] = useState(hoyISO.slice(0, 8) + "01");
+  const [rangoFin, setRangoFin] = useState(hoyISO);
+  const [exportandoRango, setExportandoRango] = useState(false);
+
   const [modalidadOficial, setModalidadOficial] = useState("PRESENCIAL");
   const [codigoPizarraInput, setCodigoPizarraInput] = useState("");
   const [codigoPizarraActivo, setCodigoPizarraActivo] = useState("");
@@ -85,21 +94,33 @@ export default function PanelGerencia() {
   const [colaboradorExpandido, setColaboradorExpandido] = useState<string | null>(null);
   const [msgStatus, setMsgStatus] = useState("");
 
-  const PIN_GERENCIA = "2026SIGMA";
-
   useEffect(() => {
     if (autenticado) {
       cargarTablero();
     }
   }, [autenticado, fechaSeleccionada]);
 
-  function verificarPin(e: React.FormEvent) {
+  async function verificarPin(e: React.FormEvent) {
     e.preventDefault();
-    if (pinInput.trim() === PIN_GERENCIA) {
-      setAutenticado(true);
-      setPinError("");
-    } else {
-      setPinError("PIN incorrecto.");
+    setPinError("");
+    setValidandoPin(true);
+    try {
+      const res = await fetch("/api/ip/validar-gerencia", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: pinInput.trim() }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setAutenticado(true);
+        setPinError("");
+      } else {
+        setPinError(data.error || "PIN incorrecto.");
+      }
+    } catch {
+      setPinError("Error de conexión al validar el PIN.");
+    } finally {
+      setValidandoPin(false);
     }
   }
 
@@ -366,9 +387,41 @@ export default function PanelGerencia() {
     }
   }
 
+  async function registrarExcepcion(
+    colabId: string,
+    nombre: string,
+    tipo: "VACACIONES" | "DESCANSO_MEDICO" | "JUSTIFICADO"
+  ) {
+    setMsgStatus("");
+    const { error } = await supabase.from("asistencias").insert({
+      fecha: fechaSeleccionada,
+      colaborador_id: colabId,
+      modalidad: tipo,
+      hora_registro: "00:00:00",
+      estado_puntualidad: "JUSTIFICADO",
+      codigo_usado: "GERENCIA",
+      ultima_actividad: new Date().toISOString(),
+      minutos_inactivo: 0,
+    });
+
+    if (error) {
+      setMsgStatus("Error al registrar excepción: " + error.message);
+    } else {
+      setMsgStatus(`${nombre} marcado como ${tipo.replace("_", " ")} para ${fechaSeleccionada}.`);
+      cargarTablero();
+    }
+  }
+
   function evaluarSemaforo(colab: Colaborador, asis?: Asistencia, entsColab: Entregable[] = []) {
     if (!asis) {
       return { badge: "Ausente", color: "bg-red-50 text-red-700 border-red-200" };
+    }
+
+    if (MODALIDADES_EXCEPCION.includes(asis.modalidad)) {
+      return {
+        badge: asis.modalidad.replace("_", " "),
+        color: "bg-blue-50 text-blue-700 border-blue-200",
+      };
     }
 
     const ahoraLima = new Date().toLocaleTimeString("en-GB", {
@@ -412,6 +465,7 @@ export default function PanelGerencia() {
       "Jornada",
       "Modalidad",
       "Hora Ingreso",
+      "Hora Salida",
       "Retorno Oficina",
       "Puntualidad",
       "Max Minutos Inactivo",
@@ -438,6 +492,7 @@ export default function PanelGerencia() {
         c.tipo_jornada,
         asis?.modalidad || "AUSENTE",
         asis?.hora_registro || "-",
+        asis?.hora_salida || "-",
         asis?.hora_retorno_oficina || "-",
         asis?.estado_puntualidad || "-",
         asis?.minutos_inactivo ?? 0,
@@ -457,6 +512,79 @@ export default function PanelGerencia() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  }
+
+  async function exportarCSVRango() {
+    if (!rangoInicio || !rangoFin) return;
+    setExportandoRango(true);
+    setMsgStatus("");
+    try {
+      const { data: asisRango } = await supabase
+        .from("asistencias")
+        .select("*")
+        .gte("fecha", rangoInicio)
+        .lte("fecha", rangoFin)
+        .order("fecha", { ascending: true });
+
+      const { data: entsRango } = await supabase
+        .from("entregables")
+        .select("*")
+        .gte("fecha", rangoInicio)
+        .lte("fecha", rangoFin)
+        .order("fecha", { ascending: true });
+
+      const headers = [
+        "Fecha",
+        "Colaborador",
+        "Area",
+        "Modalidad",
+        "Hora Ingreso",
+        "Hora Salida",
+        "Retorno Oficina",
+        "Puntualidad",
+        "Entregables Totales",
+        "Bloque 1",
+        "Bloque 2",
+      ];
+
+      const rows = (asisRango || []).map((a) => {
+        const c = colaboradores.find((col) => col.id === a.colaborador_id);
+        const ents = (entsRango || []).filter(
+          (e) => e.colaborador_id === a.colaborador_id && e.fecha === a.fecha
+        );
+        const b1 = ents.filter((e) => e.bloque === "BLOQUE_1_13H").length;
+        const b2 = ents.filter((e) => e.bloque === "BLOQUE_2_18H").length;
+
+        return [
+          a.fecha || "-",
+          c?.nombre || "Desconocido",
+          c?.area || "-",
+          a.modalidad,
+          a.hora_registro || "-",
+          a.hora_salida || "-",
+          a.hora_retorno_oficina || "-",
+          a.estado_puntualidad || "-",
+          ents.length,
+          b1,
+          b2,
+        ].join(";");
+      });
+
+      const csvContent =
+        "data:text/csv;charset=utf-8,\uFEFFsep=;\n" + [headers.join(";"), ...rows].join("\n");
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement("a");
+      link.setAttribute("href", encodedUri);
+      link.setAttribute("download", `SIGMA_Mensual_${rangoInicio}_a_${rangoFin}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setMsgStatus(`Reporte descargado (${rangoInicio} a ${rangoFin}).`);
+    } catch {
+      setMsgStatus("Error al exportar rango de fechas.");
+    } finally {
+      setExportandoRango(false);
+    }
   }
 
   if (!autenticado) {
@@ -482,9 +610,10 @@ export default function PanelGerencia() {
           {pinError && <p className="text-xs text-red-700 font-semibold">{pinError}</p>}
           <button
             type="submit"
-            className="w-full bg-red-700 hover:bg-red-800 text-white font-bold py-2.5 rounded-lg text-sm"
+            disabled={validandoPin}
+            className="w-full bg-red-700 hover:bg-red-800 text-white font-bold py-2.5 rounded-lg text-sm disabled:opacity-50"
           >
-            Ingresar al Dashboard
+            {validandoPin ? "Validando..." : "Ingresar al Dashboard"}
           </button>
           <Link href="/" className="block text-center text-xs text-neutral-500 hover:underline">
             Volver al Portal Colaborador
@@ -498,14 +627,21 @@ export default function PanelGerencia() {
 
   // --- Cálculos para el Dashboard Visual ---
   const totalColabs = colaboradores.length;
-  const totalPresentes = asistencias.length;
-  const totalPuntuales = asistencias.filter((a) => a.estado_puntualidad === "PUNTUAL").length;
-  const totalTardanzas = asistencias.filter((a) => a.estado_puntualidad !== "PUNTUAL").length;
-  const totalAusentes = Math.max(0, totalColabs - totalPresentes);
+  const asistenciasExcepcion = asistencias.filter((a) =>
+    MODALIDADES_EXCEPCION.includes(a.modalidad)
+  );
+  const asistenciasLaborales = asistencias.filter(
+    (a) => !MODALIDADES_EXCEPCION.includes(a.modalidad)
+  );
+  const baseAsistencia = Math.max(0, totalColabs - asistenciasExcepcion.length);
+  const totalPresentes = asistenciasLaborales.length;
+  const totalPuntuales = asistenciasLaborales.filter((a) => a.estado_puntualidad === "PUNTUAL").length;
+  const totalTardanzas = asistenciasLaborales.filter((a) => a.estado_puntualidad !== "PUNTUAL").length;
+  const totalAusentes = Math.max(0, baseAsistencia - totalPresentes);
 
-  const countPresencial = asistencias.filter((a) => a.modalidad === "PRESENCIAL").length;
-  const countCampo = asistencias.filter((a) => a.modalidad === "CAMPO").length;
-  const countRemoto = asistencias.filter((a) => a.modalidad === "REMOTO").length;
+  const countPresencial = asistenciasLaborales.filter((a) => a.modalidad === "PRESENCIAL").length;
+  const countCampo = asistenciasLaborales.filter((a) => a.modalidad === "CAMPO").length;
+  const countRemoto = asistenciasLaborales.filter((a) => a.modalidad === "REMOTO").length;
 
   const colabsConB1 = new Set(
     entregables.filter((e) => e.bloque === "BLOQUE_1_13H").map((e) => e.colaborador_id)
@@ -533,7 +669,7 @@ export default function PanelGerencia() {
     };
   });
 
-  const pctAsistencia = totalColabs > 0 ? Math.round((totalPresentes / totalColabs) * 100) : 0;
+  const pctAsistencia = baseAsistencia > 0 ? Math.round((totalPresentes / baseAsistencia) * 100) : 100;
   const pctPuntualidad = totalPresentes > 0 ? Math.round((totalPuntuales / totalPresentes) * 100) : 0;
 
   const colaboradoresFiltrados = colaboradores.filter((c) => {
@@ -541,7 +677,8 @@ export default function PanelGerencia() {
     const ents = entregables.filter((e) => e.colaborador_id === c.id);
     const sem = evaluarSemaforo(c, asis, ents).badge;
     if (filtroTabla === "ausentes") return !asis;
-    if (filtroTabla === "alertas") return sem !== "Cumplió / Activo";
+    if (filtroTabla === "alertas")
+      return sem !== "Cumplió / Activo" && !MODALIDADES_EXCEPCION.includes(asis?.modalidad || "");
     return true;
   });
 
@@ -566,7 +703,7 @@ export default function PanelGerencia() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <input
               type="date"
               value={fechaSeleccionada}
@@ -577,7 +714,7 @@ export default function PanelGerencia() {
               onClick={exportarCSV}
               className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg"
             >
-              Exportar Excel
+              Exportar Día
             </button>
             <button
               onClick={cargarTablero}
@@ -591,30 +728,57 @@ export default function PanelGerencia() {
           </div>
         </div>
 
-        {/* Selector de 2 Pestañas */}
-        <div className="bg-white rounded-xl p-1.5 shadow-sm border border-neutral-200 grid grid-cols-2 gap-1.5 max-w-md">
-          <button
-            type="button"
-            onClick={() => setTab("dashboard")}
-            className={`py-2 px-3 rounded-lg text-xs font-extrabold transition ${
-              tab === "dashboard"
-                ? "bg-red-700 text-white shadow-sm"
-                : "text-neutral-600 hover:bg-neutral-100"
-            }`}
-          >
-            📊 Resumen / Dashboard
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("operacion")}
-            className={`py-2 px-3 rounded-lg text-xs font-extrabold transition ${
-              tab === "operacion"
-                ? "bg-red-700 text-white shadow-sm"
-                : "text-neutral-600 hover:bg-neutral-100"
-            }`}
-          >
-            ⚙️ Operación / Tabla
-          </button>
+        {/* Selector de 2 Pestañas + Exportador Mensual */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-white rounded-xl p-1.5 shadow-sm border border-neutral-200 grid grid-cols-2 gap-1.5 w-full sm:w-auto sm:min-w-[360px]">
+            <button
+              type="button"
+              onClick={() => setTab("dashboard")}
+              className={`py-2 px-3 rounded-lg text-xs font-extrabold transition ${
+                tab === "dashboard"
+                  ? "bg-red-700 text-white shadow-sm"
+                  : "text-neutral-600 hover:bg-neutral-100"
+              }`}
+            >
+              📊 Resumen / Dashboard
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("operacion")}
+              className={`py-2 px-3 rounded-lg text-xs font-extrabold transition ${
+                tab === "operacion"
+                  ? "bg-red-700 text-white shadow-sm"
+                  : "text-neutral-600 hover:bg-neutral-100"
+              }`}
+            >
+              ⚙️ Operación / Tabla
+            </button>
+          </div>
+
+          <div className="bg-white rounded-xl px-3 py-2 shadow-sm border border-neutral-200 flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] font-bold text-neutral-600">Reporte Rango:</span>
+            <input
+              type="date"
+              value={rangoInicio}
+              onChange={(e) => setRangoInicio(e.target.value)}
+              className="border border-neutral-300 rounded px-2 py-1 text-[11px]"
+            />
+            <span className="text-[11px] text-neutral-400">a</span>
+            <input
+              type="date"
+              value={rangoFin}
+              onChange={(e) => setRangoFin(e.target.value)}
+              className="border border-neutral-300 rounded px-2 py-1 text-[11px]"
+            />
+            <button
+              type="button"
+              disabled={exportandoRango}
+              onClick={exportarCSVRango}
+              className="bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg disabled:opacity-50"
+            >
+              {exportandoRango ? "Generando..." : "Excel Mensual"}
+            </button>
+          </div>
         </div>
 
         {msgStatus && (
@@ -632,7 +796,7 @@ export default function PanelGerencia() {
                 <p className="text-[11px] font-bold uppercase text-neutral-500">Asistencia Hoy</p>
                 <div className="flex items-baseline justify-between mt-1">
                   <span className="text-2xl font-extrabold text-neutral-900">
-                    {totalPresentes}/{totalColabs}
+                    {totalPresentes}/{baseAsistencia}
                   </span>
                   <span className="text-xs font-bold text-emerald-700">{pctAsistencia}%</span>
                 </div>
@@ -642,7 +806,10 @@ export default function PanelGerencia() {
                     style={{ width: `${pctAsistencia}%` }}
                   />
                 </div>
-                <p className="text-[11px] text-neutral-500 mt-1.5">Ausentes: {totalAusentes}</p>
+                <p className="text-[11px] text-neutral-500 mt-1.5">
+                  Ausentes: {totalAusentes}
+                  {asistenciasExcepcion.length > 0 && ` • Excepción: ${asistenciasExcepcion.length}`}
+                </p>
               </div>
 
               <div className="bg-white rounded-2xl p-4 shadow-sm border border-neutral-200">
@@ -736,6 +903,7 @@ export default function PanelGerencia() {
                     { label: "Presencial (Oficina)", count: countPresencial, color: "bg-emerald-600" },
                     { label: "Campo / Visita", count: countCampo, color: "bg-red-700" },
                     { label: "Remoto", count: countRemoto, color: "bg-orange-500" },
+                    { label: "Vacaciones / Permiso / DM", count: asistenciasExcepcion.length, color: "bg-blue-500" },
                     { label: "Sin registro (Ausente)", count: totalAusentes, color: "bg-neutral-300" },
                   ].map((m) => {
                     const pct = totalColabs > 0 ? Math.round((m.count / totalColabs) * 100) : 0;
@@ -988,7 +1156,7 @@ export default function PanelGerencia() {
                   <tr className="bg-neutral-50 border-b border-neutral-200 text-[11px] font-extrabold text-neutral-600 uppercase">
                     <th className="p-3.5">Colaborador</th>
                     <th className="p-3.5">Área / Jornada</th>
-                    <th className="p-3.5">Ingreso</th>
+                    <th className="p-3.5">Ingreso / Salida</th>
                     <th className="p-3.5">Modalidad</th>
                     <th className="p-3.5">Evidencia / Actividad</th>
                     <th className="p-3.5">Bloque 1 (1PM)</th>
@@ -1017,19 +1185,28 @@ export default function PanelGerencia() {
                             {c.area} • <span className="text-[11px]">{c.tipo_jornada}</span>
                           </td>
                           <td className="p-3.5">
-                            {asis ? (
-                              <div>
-                                <span className="font-mono font-semibold text-neutral-900">{asis.hora_registro}</span>
-                                <span
-                                  className={`ml-2 px-2 py-0.5 rounded text-[10px] font-bold ${
-                                    asis.estado_puntualidad === "PUNTUAL"
-                                      ? "bg-emerald-100 text-emerald-800"
-                                      : "bg-red-100 text-red-800"
-                                  }`}
-                                >
-                                  {asis.estado_puntualidad}
-                                </span>
+                            {asis && !MODALIDADES_EXCEPCION.includes(asis.modalidad) ? (
+                              <div className="space-y-0.5">
+                                <div>
+                                  <span className="font-mono font-semibold text-neutral-900">{asis.hora_registro}</span>
+                                  <span
+                                    className={`ml-2 px-2 py-0.5 rounded text-[10px] font-bold ${
+                                      asis.estado_puntualidad === "PUNTUAL"
+                                        ? "bg-emerald-100 text-emerald-800"
+                                        : "bg-red-100 text-red-800"
+                                    }`}
+                                  >
+                                    {asis.estado_puntualidad}
+                                  </span>
+                                </div>
+                                {asis.hora_salida && (
+                                  <div className="text-[10px] text-neutral-500 font-mono">
+                                    Salida: {asis.hora_salida}
+                                  </div>
+                                )}
                               </div>
+                            ) : asis && MODALIDADES_EXCEPCION.includes(asis.modalidad) ? (
+                              <span className="text-blue-700 font-semibold text-[11px]">Justificado</span>
                             ) : (
                               <span className="text-neutral-400">Sin registro</span>
                             )}
@@ -1044,14 +1221,38 @@ export default function PanelGerencia() {
                                   </span>
                                 </div>
                               ) : (
-                                asis.modalidad
+                                asis.modalidad.replace("_", " ")
                               )
                             ) : (
                               "-"
                             )}
                           </td>
                           <td className="p-3.5">
-                            {asis?.modalidad === "CAMPO" ? (
+                            {!asis ? (
+                              <div className="flex flex-wrap gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => registrarExcepcion(c.id, c.nombre, "VACACIONES")}
+                                  className="text-[10px] bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded font-bold"
+                                >
+                                  Vac.
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => registrarExcepcion(c.id, c.nombre, "DESCANSO_MEDICO")}
+                                  className="text-[10px] bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded font-bold"
+                                >
+                                  DM
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => registrarExcepcion(c.id, c.nombre, "JUSTIFICADO")}
+                                  className="text-[10px] bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded font-bold"
+                                >
+                                  Perm.
+                                </button>
+                              </div>
+                            ) : asis.modalidad === "CAMPO" ? (
                               <div className="flex gap-2">
                                 {asis.gps_lat_lng && (
                                   <a
@@ -1074,11 +1275,11 @@ export default function PanelGerencia() {
                                   </a>
                                 )}
                               </div>
-                            ) : asis?.modalidad === "PRESENCIAL" ? (
+                            ) : asis.modalidad === "PRESENCIAL" ? (
                               <span className="text-emerald-700 font-semibold text-[11px]">
                                 En Oficina
                               </span>
-                            ) : asis?.modalidad === "REMOTO" ? (
+                            ) : asis.modalidad === "REMOTO" ? (
                               (() => {
                                 const respColab = respuestasPing.filter(
                                   (r) => r.colaborador_id === c.id
@@ -1104,7 +1305,7 @@ export default function PanelGerencia() {
                                 );
                               })()
                             ) : (
-                              <span className="text-neutral-400">N/A</span>
+                              <span className="text-blue-600 text-[11px] font-semibold">Excepción</span>
                             )}
                           </td>
                           <td className="p-3.5">
